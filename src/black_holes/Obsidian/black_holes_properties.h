@@ -277,6 +277,12 @@ struct black_holes_props {
    * keeping the wind mass loading in f_accretion, so BH growth is unchanged */
   int quasar_wind_kicks;
 
+  /*! Cooling-luminosity thermostat: the jet + ADAF energy coupled per step is
+   * capped at thermostat_factor * L_cool * dt, with L_cool = (5/2) SFR_gal
+   * k T_vir / (mu m_p), the luminosity of a cooling flow feeding the host's
+   * star formation. The rest is vented (not coupled). <= 0 disables it. */
+  float thermostat_factor;
+
   /*! A multiplicative factor for delaying cooling on a particle in quasar mode
    */
   float quasar_cooling_shutoff_factor;
@@ -1096,6 +1102,12 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       parser_get_opt_param_int(params, "ObsidianAGN:quasar_wind_kicks", 1);
   if (engine_rank == 0 && !bp->quasar_wind_kicks)
     message("Quasar/slim-disk wind kicks are OFF (f_accretion unchanged)");
+  bp->thermostat_factor =
+      parser_get_opt_param_float(params, "ObsidianAGN:thermostat_factor", 0.f);
+  if (engine_rank == 0 && bp->thermostat_factor > 0.f)
+    message("Jet + ADAF energy capped at %g x the host cooling luminosity "
+            "(5/2) SFR k T_vir / (mu m_p)",
+            bp->thermostat_factor);
   bp->slim_disk_coupling = parser_get_opt_param_float(
       params, "ObsidianAGN:slim_disk_coupling", bp->quasar_coupling);
 
@@ -1747,6 +1759,26 @@ black_hole_compute_adaf_energy_ramp(const struct bpart *bi,
  * @param props the black hole properties struct
  * @param stream the file stream
  */
+/**
+ * @brief Halo virial temperature, in internal units, estimated from the BH
+ * mass (by-eye fit to Fig 6 of Zhang+2023, 2305.06803; M_halo >= 6.3e11 Msun).
+ *
+ * @param props The properties of the black hole scheme.
+ * @param subgrid_mass The BH subgrid mass (internal units).
+ * @param z The redshift.
+ */
+__attribute__((always_inline)) INLINE static double
+black_hole_virial_temperature(const struct black_holes_props *props,
+                              const double subgrid_mass, const double z) {
+
+  const double bh_mass_msun = subgrid_mass * props->mass_to_solar_mass;
+  double halo_mass = 1.e12 * pow(bh_mass_msun * 1.e-7, 0.75);
+  if (halo_mass < 6.3e11) halo_mass = 6.3e11;
+
+  return 9.52e7 * pow(halo_mass * 1.e-15, 0.6666) * props->T_K_to_int *
+         (1. + z);
+}
+
 INLINE static void black_holes_struct_dump(
     const struct black_holes_props *props, FILE *stream) {
   restart_write_blocks((void *)props, sizeof(struct black_holes_props), 1,

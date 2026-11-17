@@ -780,6 +780,8 @@ __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
         bp->id, bp->subgrid_mass);
   }
   bp->total_accreted_mass = 0.f;
+  bp->thermostat_energy_produced = 0.f;
+  bp->thermostat_energy_vented = 0.f;
   bp->accretion_disk_mass = 0.f;
   bp->accretion_disk_bondi_mass = 0.f;
   bp->accretion_rate = 0.f;
@@ -1348,6 +1350,8 @@ __attribute__((always_inline)) INLINE static void black_holes_swallow_bpart(
 
   /* Total mass ever accreted, as in EAGLE */
   bpi->total_accreted_mass += bpj->total_accreted_mass;
+  bpi->thermostat_energy_produced += bpj->thermostat_energy_produced;
+  bpi->thermostat_energy_vented += bpj->thermostat_energy_vented;
 
   /* Add up all the BH seeds */
   bpi->cumulative_number_seeds += bpj->cumulative_number_seeds;
@@ -1951,6 +1955,12 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
   /* Keep v_kick physical, there are a lot of comparisons */
   bp->v_kick = get_black_hole_wind_speed(props, phys_const, bp);
 
+  /* Jet + ADAF energy produced this step, coupled after the thermostat */
+  double adaf_energy_this_step = 0.;
+  int adaf_energy_reset = 0;
+  double jet_mass_this_step = 0.;
+  double jet_power_this_step = 0.;
+
   /* Note: bp->subgrid_mass has been integrated, so avoid BH_mass variable */
   if (bp->state == BH_states_adaf && BH_mass > my_adaf_mass_limit) {
 
@@ -1958,9 +1968,11 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
     const float adaf_ramp =
         black_hole_compute_adaf_energy_ramp(bp, cosmo, props);
 
-    /* ergs to dump in a kernel-weighted fashion */
+    /* ergs to dump in a kernel-weighted fashion (applied after the
+     * thermostat below) */
     if (props->adaf_wind_mass_loading == 0.f) {
-      bp->adaf_energy_to_dump =
+      adaf_energy_reset = 1;
+      adaf_energy_this_step =
           adaf_ramp * get_black_hole_coupling(bp, props, cosmo, phys_const) *
           props->adaf_disk_efficiency * bp->accretion_rate * c * c * dt;
     } else {
@@ -1968,7 +1980,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       const float mass_this_step =
           adaf_ramp * get_black_hole_adaf_wind_mass_loading(props, cosmo) *
           bp->accretion_rate * dt;
-      bp->adaf_energy_to_dump += 0.5f * mass_this_step * adaf_v2;
+      adaf_energy_this_step = 0.5f * mass_this_step * adaf_v2;
     }
   }
 
@@ -2011,13 +2023,48 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
     const float jet_ramp = black_hole_compute_jet_energy_ramp(bp, cosmo, props);
     if (jet_ramp > 0.f) {
       /* Psi_jet*M_dot,acc*dt is the total mass expected in the jet this step */
-      bp->jet_mass_reservoir += bp->jet_mass_loading * bp->accretion_rate * dt;
+      jet_mass_this_step = bp->jet_mass_loading * bp->accretion_rate * dt;
 
       /* Kinetic jet power as injected in the feedback loop, where the kick
        * speed is scaled by sqrt(jet_ramp) */
-      bp->jet_power = 0.5 * bp->jet_mass_loading * bp->accretion_rate *
-                      jet_velocity * jet_velocity * jet_ramp;
+      jet_power_this_step = 0.5 * bp->jet_mass_loading * bp->accretion_rate *
+                            jet_velocity * jet_velocity * jet_ramp;
     }
+  }
+
+  /* Cooling thermostat: couple at most thermostat_factor * L_cool * dt of
+   * jet + ADAF energy, with L_cool = (5/2) SFR k T_vir / (mu m_p) the
+   * luminosity of a cooling flow that feeds the host's star formation.
+   * temp_to_u_factor = (3/2) k / (mu m_p). The rest is vented. */
+  double thermostat_coupled_fraction = 1.;
+  const double maintenance_energy =
+      adaf_energy_this_step + jet_power_this_step * dt;
+  if (props->thermostat_factor > 0.f && maintenance_energy > 0.) {
+    const double galaxy_sfr =
+        fmax(bp->galaxy_data.stellar_mass * bp->galaxy_data.specific_sfr, 0.);
+    const double T_vir =
+        black_hole_virial_temperature(props, bp->subgrid_mass, cosmo->z);
+    const double L_cool =
+        (5. / 3.) * props->temp_to_u_factor * T_vir * galaxy_sfr;
+    const double E_allowed = props->thermostat_factor * L_cool * dt;
+    if (maintenance_energy > E_allowed)
+      thermostat_coupled_fraction = E_allowed / maintenance_energy;
+
+    bp->thermostat_energy_produced += maintenance_energy;
+    bp->thermostat_energy_vented +=
+        (1. - thermostat_coupled_fraction) * maintenance_energy;
+  }
+
+  /* Keep the jet speed; the thermostat cuts the jet mass (and power) */
+  if (adaf_energy_reset)
+    bp->adaf_energy_to_dump =
+        thermostat_coupled_fraction * adaf_energy_this_step;
+  else
+    bp->adaf_energy_to_dump +=
+        thermostat_coupled_fraction * adaf_energy_this_step;
+  if (jet_power_this_step > 0.) {
+    bp->jet_mass_reservoir += thermostat_coupled_fraction * jet_mass_this_step;
+    bp->jet_power = thermostat_coupled_fraction * jet_power_this_step;
   }
 
   if (bp->subgrid_mass < bp->mass) {
@@ -2494,6 +2541,8 @@ INLINE static void black_holes_create_from_gas(
 
   /* We haven't accreted anything yet */
   bp->total_accreted_mass = 0.f;
+  bp->thermostat_energy_produced = 0.f;
+  bp->thermostat_energy_vented = 0.f;
   bp->cumulative_number_seeds = 1;
   bp->number_of_mergers = 0;
 #ifdef WITH_FOF_GALAXIES

@@ -114,6 +114,11 @@ struct bpart {
    * from other black holes) */
   float total_accreted_mass;
 
+  /*! Jet + ADAF energy produced, and the part of it vented by the cooling
+   * thermostat (not coupled), since birth (incl. merged BHs) */
+  float thermostat_energy_produced;
+  float thermostat_energy_vented;
+
   /*! Instantaneous accretion rate */
   float accretion_rate;
 

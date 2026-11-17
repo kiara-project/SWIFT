@@ -280,6 +280,20 @@ INLINE static void black_holes_write_particles(const struct bpart *bparts,
   num++;
 
   list[num] = io_make_output_field(
+      "ThermostatProducedEnergies", FLOAT, 1, UNIT_CONV_ENERGY, 0.f, bparts,
+      thermostat_energy_produced,
+      "Total jet + ADAF energy produced by the black holes (incl. merged "
+      "ones), before the cooling thermostat cap");
+  num++;
+
+  list[num] = io_make_output_field(
+      "ThermostatVentedEnergies", FLOAT, 1, UNIT_CONV_ENERGY, 0.f, bparts,
+      thermostat_energy_vented,
+      "Part of the jet + ADAF energy not coupled because of the cooling "
+      "thermostat cap (incl. merged black holes)");
+  num++;
+
+  list[num] = io_make_output_field(
       "CumulativeNumberOfSeeds", INT, 1, UNIT_CONV_NO_UNITS, 0.f, bparts,
       cumulative_number_seeds,
       "Total number of BH seeds that have merged into this black hole");
