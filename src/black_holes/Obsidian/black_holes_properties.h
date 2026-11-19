@@ -283,6 +283,12 @@ struct black_holes_props {
    * star formation. The rest is vented (not coupled). <= 0 disables it. */
   float thermostat_factor;
 
+  /*! Low-redshift ramp of the jet + ADAF energy: factor min(1, (z / z_r)^p)
+   * with z_r = lowz_energy_ramp_redshift (<= 0 disables it) and
+   * p = lowz_energy_ramp_exponent (large p ~ sharp cutoff at z_r) */
+  float lowz_energy_ramp_redshift;
+  float lowz_energy_ramp_exponent;
+
   /*! A multiplicative factor for delaying cooling on a particle in quasar mode
    */
   float quasar_cooling_shutoff_factor;
@@ -1102,6 +1108,16 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       parser_get_opt_param_int(params, "ObsidianAGN:quasar_wind_kicks", 1);
   if (engine_rank == 0 && !bp->quasar_wind_kicks)
     message("Quasar/slim-disk wind kicks are OFF (f_accretion unchanged)");
+  bp->lowz_energy_ramp_redshift = parser_get_opt_param_float(
+      params, "ObsidianAGN:lowz_energy_ramp_redshift", 0.f);
+  bp->lowz_energy_ramp_exponent = parser_get_opt_param_float(
+      params, "ObsidianAGN:lowz_energy_ramp_exponent", 1.f);
+  if (bp->lowz_energy_ramp_redshift > 0.f && bp->lowz_energy_ramp_exponent <= 0.f)
+    error("ObsidianAGN:lowz_energy_ramp_exponent must be > 0 (got %g)",
+          bp->lowz_energy_ramp_exponent);
+  if (engine_rank == 0 && bp->lowz_energy_ramp_redshift > 0.f)
+    message("Jet + ADAF energy scaled by min(1, (z / %g)^%g)",
+            bp->lowz_energy_ramp_redshift, bp->lowz_energy_ramp_exponent);
   bp->thermostat_factor =
       parser_get_opt_param_float(params, "ObsidianAGN:thermostat_factor", 0.f);
   if (engine_rank == 0 && bp->thermostat_factor > 0.f)

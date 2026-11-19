@@ -2055,7 +2055,15 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
         (1. - thermostat_coupled_fraction) * maintenance_energy;
   }
 
-  /* Keep the jet speed; the thermostat cuts the jet mass (and power) */
+  /* Low-redshift ramp of the jet + ADAF energy, applied like the thermostat
+   * (the produced/vented diagnostics above count only the thermostat) */
+  if (props->lowz_energy_ramp_redshift > 0.f &&
+      cosmo->z < props->lowz_energy_ramp_redshift)
+    thermostat_coupled_fraction *=
+        pow(fmax(cosmo->z, 0.) / props->lowz_energy_ramp_redshift,
+            props->lowz_energy_ramp_exponent);
+
+  /* Keep the jet speed; the thermostat/ramp cut the jet mass (and power) */
   if (adaf_energy_reset)
     bp->adaf_energy_to_dump =
         thermostat_coupled_fraction * adaf_energy_this_step;
