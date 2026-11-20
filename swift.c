@@ -1151,6 +1151,12 @@ int main(int argc, char *argv[]) {
                   nr_threads, nr_pool_threads, with_aff, talking, restart_dir,
                   restart_file, &reparttype);
 
+#ifdef BLACK_HOLES_OBSIDIAN
+    /* Allow the halo-gas test switches to change on restart */
+    black_holes_props_update_on_restart(
+        (struct black_holes_props *)e.black_holes_properties, params);
+#endif
+
     /* Check if we are already done when given steps on the command-line. */
     if (e.step >= nsteps && nsteps > 0)
       error("Not restarting, already completed %d steps", e.step);
@@ -1884,6 +1890,9 @@ int main(int argc, char *argv[]) {
     mpiuse_log_dump(dumpfile, clocks_start_ticks);
   }
 #endif
+
+  /* Optional diagnostic trace of selected gas particles */
+  runner_gas_trace_init(params, myrank);
 
   /* Main simulation loop */
   /* ==================== */

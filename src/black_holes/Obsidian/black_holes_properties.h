@@ -1809,6 +1809,34 @@ __attribute__((always_inline)) INLINE static double black_hole_lowz_ramp(
              props->lowz_energy_ramp_exponent);
 }
 
+/**
+ * @brief On restart, let the parameter file override the run-time
+ * switches added for the halo-gas tests (thermostat, low-z ramp). All other
+ * properties keep the values stored in the restart files.
+ */
+INLINE static void black_holes_props_update_on_restart(
+    struct black_holes_props *bp, struct swift_params *params) {
+
+  bp->thermostat_factor = parser_get_opt_param_float(
+      params, "ObsidianAGN:thermostat_factor", bp->thermostat_factor);
+  bp->lowz_energy_ramp_redshift = parser_get_opt_param_float(
+      params, "ObsidianAGN:lowz_energy_ramp_redshift",
+      bp->lowz_energy_ramp_redshift);
+  bp->lowz_energy_ramp_exponent = parser_get_opt_param_float(
+      params, "ObsidianAGN:lowz_energy_ramp_exponent",
+      bp->lowz_energy_ramp_exponent);
+  if (bp->lowz_energy_ramp_redshift > 0.f &&
+      bp->lowz_energy_ramp_exponent <= 0.f)
+    error("ObsidianAGN:lowz_energy_ramp_exponent must be > 0 (got %g)",
+          bp->lowz_energy_ramp_exponent);
+  if (engine_rank == 0)
+    message(
+        "Restart: thermostat_factor=%g, lowz_energy_ramp_redshift=%g, "
+        "lowz_energy_ramp_exponent=%g (from the parameter file if set)",
+        bp->thermostat_factor, bp->lowz_energy_ramp_redshift,
+        bp->lowz_energy_ramp_exponent);
+}
+
 INLINE static void black_holes_struct_dump(
     const struct black_holes_props *props, FILE *stream) {
   restart_write_blocks((void *)props, sizeof(struct black_holes_props), 1,

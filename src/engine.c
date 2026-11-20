@@ -3532,6 +3532,9 @@ int engine_step(struct engine *e) {
   /* Time in ticks at the end of this step. */
   e->toc_step = getticks();
 
+  /* Flush the diagnostic gas trace (no-op if not tracing) */
+  runner_gas_trace_flush();
+
   return force_stop;
 }
 

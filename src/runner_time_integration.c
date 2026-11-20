@@ -38,6 +38,116 @@
 #include "timestep_limiter.h"
 #include "timestep_sync.h"
 #include "tracers.h"
+#include "cooling.h"
+
+#include <pthread.h>
+
+/* ------------------------------------------------------------------------
+ * Gas-particle trace log (diagnostic). If GasTrace:id_file is set, every
+ * active step of the listed gas particles is appended to gas_trace_<rank>.txt.
+ * Kept in static globals (not in the engine) so restart files are unchanged.
+ * ------------------------------------------------------------------------ */
+static long long *gas_trace_ids = NULL;
+static size_t gas_trace_n = 0;
+static FILE *gas_trace_file = NULL;
+static long long gas_trace_lines = 0;
+static pthread_mutex_t gas_trace_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int gas_trace_cmp(const void *a, const void *b) {
+  const long long x = *(const long long *)a, y = *(const long long *)b;
+  return (x > y) - (x < y);
+}
+
+/**
+ * @brief Read the list of traced gas IDs (GasTrace:id_file) and open this
+ * rank's trace file. Does nothing if the parameter is absent.
+ */
+void runner_gas_trace_init(struct swift_params *params, const int rank) {
+
+  char fname[PARSER_MAX_LINE_SIZE];
+  parser_get_opt_param_string(params, "GasTrace:id_file", fname, "");
+  if (fname[0] == '\0') return;
+
+  FILE *f = fopen(fname, "r");
+  if (f == NULL) error("Cannot open GasTrace:id_file '%s'", fname);
+  size_t size = 1024;
+  gas_trace_ids = (long long *)malloc(size * sizeof(long long));
+  long long id;
+  while (fscanf(f, "%lld", &id) == 1) {
+    if (gas_trace_n == size) {
+      size *= 2;
+      gas_trace_ids =
+          (long long *)realloc(gas_trace_ids, size * sizeof(long long));
+    }
+    gas_trace_ids[gas_trace_n++] = id;
+  }
+  fclose(f);
+  qsort(gas_trace_ids, gas_trace_n, sizeof(long long), gas_trace_cmp);
+
+  char out[64];
+  sprintf(out, "gas_trace_%04d.txt", rank);
+  gas_trace_file = fopen(out, "a");
+  if (gas_trace_file == NULL) error("Cannot open %s", out);
+  setvbuf(gas_trace_file, NULL, _IOFBF, 1 << 20);
+  fprintf(gas_trace_file,
+          "# step a id x y z [comoving code] vx vy vz [physical peculiar, "
+          "code] u du_dt [physical code] T[K] rho[physical code] h mass SFR "
+          "Z decoupled jet_decoupled bh_launch_type n_decoupled "
+          "decouple_delay cool_shutoff_delay dt_old\n");
+  fflush(gas_trace_file);
+  if (rank == 0)
+    message("Tracing %zu gas particles listed in %s", gas_trace_n, fname);
+}
+
+/** @brief Flush the trace file (called at the end of every step). */
+void runner_gas_trace_flush(void) {
+  if (gas_trace_file != NULL) fflush(gas_trace_file);
+}
+
+__attribute__((always_inline)) INLINE static void runner_gas_trace_write(
+    const struct engine *e, const struct part *p, const struct xpart *xp,
+    const double dt_old) {
+
+  if (gas_trace_n == 0) return;
+  const long long id = p->id;
+  if (bsearch(&id, gas_trace_ids, gas_trace_n, sizeof(long long),
+              gas_trace_cmp) == NULL)
+    return;
+
+  const struct cosmology *cosmo = e->cosmology;
+  const float T = cooling_get_temperature(e->physical_constants,
+                                          e->hydro_properties,
+                                          e->internal_units, cosmo,
+                                          e->cooling_func, p, xp);
+  double sfr = 0., Z = 0.;
+  int dec = p->decoupled, jet = 0, nd = 0, bht = 0;
+  float dd = 0.f, cs = 0.f;
+#if defined(FEEDBACK_KIARA)
+  jet = p->feedback_data.jet_decoupled;
+  nd = p->feedback_data.number_of_times_decoupled;
+  dd = p->feedback_data.decoupling_delay_time;
+  cs = p->feedback_data.cooling_shutoff_delay_time;
+  bht = xp->feedback_data.bh_launch_type;
+  sfr = p->sf_data.SFR;
+#endif
+#if defined(CHEMISTRY_KIARA)
+  Z = p->chemistry_data.metal_mass_fraction_total;
+#endif
+
+  pthread_mutex_lock(&gas_trace_mutex);
+  fprintf(gas_trace_file,
+          "%lld %.7f %lld %.6e %.6e %.6e %.5e %.5e %.5e %.6e %.5e %.5e %.5e "
+          "%.4e %.6e %.4e %.4e %d %d %d %d %.4e %.4e %.4e\n",
+          (long long)e->step, cosmo->a, id, p->x[0], p->x[1], p->x[2],
+          xp->v_full[0] * cosmo->a_inv, xp->v_full[1] * cosmo->a_inv,
+          xp->v_full[2] * cosmo->a_inv,
+          hydro_get_physical_internal_energy(p, xp, cosmo),
+          hydro_get_physical_internal_energy_dt(p, cosmo), T,
+          hydro_get_physical_density(p, cosmo), p->h, hydro_get_mass(p), sfr,
+          Z, dec, jet, bht, nd, dd, cs, dt_old);
+  gas_trace_lines++;
+  pthread_mutex_unlock(&gas_trace_mutex);
+}
 
 /**
  * @brief Initialize the multipoles before the gravity calculation.
@@ -761,6 +871,9 @@ void runner_do_timestep(struct runner *r, struct cell *c, const int timer) {
             p, xp, e->internal_units, e->physical_constants, with_cosmology,
             e->cosmology, e->hydro_properties, e->cooling_func, e->time,
             old_time_step_length, e->snapshot_recording_triggers_started_part);
+
+        /* Diagnostic trace of selected gas particles */
+        runner_gas_trace_write(e, p, xp, old_time_step_length);
 
         /* Number of updated particles */
         updated++;
