@@ -673,8 +673,18 @@ runner_iact_nonsym_bh_gas_swallow(
     /* This particle is swallowed by the BH with the largest ID of all the
      * candidates wanting to swallow it */
     if (pj->black_holes_data.swallow_id < bi->id) {
-      /* Handle the ADAF heating separately */
-      if (bi->state != BH_states_adaf) {
+      /* Handle the ADAF heating separately. Below the low-z ramp redshift
+       * only a fraction of the nibbled particles are kicked as a wind (the
+       * unresolved reservoir is already ramped where it is filled). */
+      int kick_this_part = 1;
+      if (f_accretion > 0.f && bh_props->lowz_energy_ramp_redshift > 0.f &&
+          cosmo->z < bh_props->lowz_energy_ramp_redshift) {
+        const float rand_ramp = random_unit_interval_two_IDs(
+            bi->id, pj->id, ti_current, random_number_BH_kick);
+        kick_this_part =
+            (rand_ramp < black_hole_lowz_ramp(bh_props, cosmo->z));
+      }
+      if (bi->state != BH_states_adaf && kick_this_part) {
         pj->black_holes_data.swallow_id = bi->id;
       }
 

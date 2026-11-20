@@ -1116,7 +1116,7 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
     error("ObsidianAGN:lowz_energy_ramp_exponent must be > 0 (got %g)",
           bp->lowz_energy_ramp_exponent);
   if (engine_rank == 0 && bp->lowz_energy_ramp_redshift > 0.f)
-    message("Jet + ADAF energy scaled by min(1, (z / %g)^%g)",
+    message("Jet, ADAF and quasar/slim-disk wind feedback scaled by min(1, (z / %g)^%g)",
             bp->lowz_energy_ramp_redshift, bp->lowz_energy_ramp_exponent);
   bp->thermostat_factor =
       parser_get_opt_param_float(params, "ObsidianAGN:thermostat_factor", 0.f);
@@ -1793,6 +1793,20 @@ black_hole_virial_temperature(const struct black_holes_props *props,
 
   return 9.52e7 * pow(halo_mass * 1.e-15, 0.6666) * props->T_K_to_int *
          (1. + z);
+}
+
+/**
+ * @brief Low-redshift ramp factor min(1, (z / z_r)^p) applied to all BH
+ * feedback (jets, ADAF, quasar/slim-disk winds); 1 when the ramp is off.
+ */
+__attribute__((always_inline)) INLINE static double black_hole_lowz_ramp(
+    const struct black_holes_props *props, const double z) {
+
+  if (props->lowz_energy_ramp_redshift <= 0.f ||
+      z >= props->lowz_energy_ramp_redshift)
+    return 1.;
+  return pow(fmax(z, 0.) / props->lowz_energy_ramp_redshift,
+             props->lowz_energy_ramp_exponent);
 }
 
 INLINE static void black_holes_struct_dump(

@@ -2056,12 +2056,10 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
   }
 
   /* Low-redshift ramp of the jet + ADAF energy, applied like the thermostat
-   * (the produced/vented diagnostics above count only the thermostat) */
-  if (props->lowz_energy_ramp_redshift > 0.f &&
-      cosmo->z < props->lowz_energy_ramp_redshift)
-    thermostat_coupled_fraction *=
-        pow(fmax(cosmo->z, 0.) / props->lowz_energy_ramp_redshift,
-            props->lowz_energy_ramp_exponent);
+   * (the produced/vented diagnostics above count only the thermostat).
+   * The quasar/slim-disk winds get the same ramp (reservoir below, kick
+   * probability in the swallow loop). */
+  thermostat_coupled_fraction *= black_hole_lowz_ramp(props, cosmo->z);
 
   /* Keep the jet speed; the thermostat/ramp cut the jet mass (and power) */
   if (adaf_energy_reset)
@@ -2094,7 +2092,8 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       /* Make sure if many mergers have driven up the dynamical mass at low
        * subgrid mass, that we still kick out particles! */
       const float psi = (1.f - bp->f_accretion) / bp->f_accretion;
-      bp->unresolved_mass_reservoir += psi * bp->accretion_rate * dt;
+      bp->unresolved_mass_reservoir += black_hole_lowz_ramp(props, cosmo->z) *
+                                       psi * bp->accretion_rate * dt;
     }
   }
 
