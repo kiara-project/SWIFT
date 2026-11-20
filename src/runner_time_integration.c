@@ -65,8 +65,9 @@ static int gas_trace_cmp(const void *a, const void *b) {
 void runner_gas_trace_init(struct swift_params *params, const int rank) {
 
   char fname[PARSER_MAX_LINE_SIZE];
-  parser_get_opt_param_string(params, "GasTrace:id_file", fname, "");
-  if (fname[0] == '\0') return;
+  /* The parser cannot record an empty default, so use "none" */
+  parser_get_opt_param_string(params, "GasTrace:id_file", fname, "none");
+  if (fname[0] == '\0' || strcmp(fname, "none") == 0) return;
 
   FILE *f = fopen(fname, "r");
   if (f == NULL) error("Cannot open GasTrace:id_file '%s'", fname);
