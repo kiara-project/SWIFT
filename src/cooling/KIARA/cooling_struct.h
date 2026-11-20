@@ -77,6 +77,10 @@ struct cooling_xpart_data {
   /*! Energy radiated away by this particle since the start of the run */
   float radiated_energy;
 
+  /*! Hydro du/dt (physical) handed to the cooling at its last call, before
+   * it is replaced by the net rate. Diagnostic only (gas trace). */
+  float hydro_du_dt;
+
 /* Here all fractions are mass fractions (the electron fraction is
  * n_e m_H / rho, the grackle convention) */
 #if COOLING_GRACKLE_MODE >= 1

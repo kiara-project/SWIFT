@@ -245,6 +245,7 @@ void cooling_first_init_part(const struct phys_const *restrict phys_const,
                              struct xpart *restrict xp) {
 
   xp->cooling_data.radiated_energy = 0.f;
+  xp->cooling_data.hydro_du_dt = NAN;
 
   /* Initialize grackle ionization fractions */
   cooling_grackle_init_part(cooling, p, xp);
@@ -2628,6 +2629,9 @@ void cooling_do_grackle_cooling(
                cooling_get_SNe_rate(cooling, p,
                                     cooling_get_SNe_step(cooling, p, dt, 0))),
            0.);
+
+  /* Keep the hydro du/dt before it is replaced by the net rate (diagnostic) */
+  xp->cooling_data.hydro_du_dt = hydro_get_physical_internal_energy_dt(p, cosmo);
 
   /* Do grackle cooling */
   const float u_old = hydro_get_physical_internal_energy(p, xp, cosmo);

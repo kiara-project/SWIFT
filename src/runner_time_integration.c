@@ -95,7 +95,7 @@ void runner_gas_trace_init(struct swift_params *params, const int rank) {
           "code] u du_dt [physical code] T[K] rho[physical code] h mass SFR "
           "Z decoupled jet_decoupled bh_launch_type n_decoupled "
           "decouple_delay cool_shutoff_delay dt_old fh_dm/m fh_du[physical "
-          "code] fh_dv[physical code] fh_is_stream\n");
+          "code] fh_dv[physical code] fh_is_stream hydro_du_dt[physical code, NAN = no cooling call since last line]\n");
   fflush(gas_trace_file);
   if (rank == 0)
     message("Tracing %zu gas particles listed in %s", gas_trace_n, fname);
@@ -134,6 +134,14 @@ __attribute__((always_inline)) INLINE static void runner_gas_trace_write(
 #endif
   /* Firehose exchange this step (accumulators are applied in end_force and
    * only reset at the next step's density loop) */
+  /* Hydro du/dt given to the cooling at its last call (NAN: the cooling has
+   * not run since this particle's last trace line, so du_dt is the hydro
+   * rate itself) */
+  float hydro_dudt = NAN;
+#if defined(COOLING_KIARA)
+  hydro_dudt = xp->cooling_data.hydro_du_dt;
+  ((struct xpart *)xp)->cooling_data.hydro_du_dt = NAN;
+#endif
   double fh_dm = 0., fh_du = 0., fh_dv = 0.;
   int fh_stream = 0;
 #if defined(CHEMISTRY_KIARA)
@@ -150,14 +158,15 @@ __attribute__((always_inline)) INLINE static void runner_gas_trace_write(
   pthread_mutex_lock(&gas_trace_mutex);
   fprintf(gas_trace_file,
           "%lld %.7f %lld %.6e %.6e %.6e %.5e %.5e %.5e %.6e %.5e %.5e %.5e "
-          "%.4e %.6e %.4e %.4e %d %d %d %d %.4e %.4e %.4e %.4e %.4e %.4e %d\n",
+          "%.4e %.6e %.4e %.4e %d %d %d %d %.4e %.4e %.4e %.4e %.4e %.4e %d %.5e\n",
           (long long)e->step, cosmo->a, id, p->x[0], p->x[1], p->x[2],
           xp->v_full[0] * cosmo->a_inv, xp->v_full[1] * cosmo->a_inv,
           xp->v_full[2] * cosmo->a_inv,
           hydro_get_physical_internal_energy(p, xp, cosmo),
           hydro_get_physical_internal_energy_dt(p, cosmo), T,
           hydro_get_physical_density(p, cosmo), p->h, hydro_get_mass(p), sfr,
-          Z, dec, jet, bht, nd, dd, cs, dt_old, fh_dm, fh_du, fh_dv, fh_stream);
+          Z, dec, jet, bht, nd, dd, cs, dt_old, fh_dm, fh_du, fh_dv, fh_stream,
+          hydro_dudt);
   gas_trace_lines++;
   pthread_mutex_unlock(&gas_trace_mutex);
 }
