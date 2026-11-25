@@ -461,7 +461,8 @@ INLINE static float star_formation_KMT_H2_fraction(
  *
  * With atomic_SF_efficiency = eps_a > 0, the cold non-molecular gas also
  * forms stars, at eps_a times the H2 rate and weighted by w(Z) (a step at,
- * or exp(-Z/Z_a) with, Z_a = atomic_SF_metallicity): f -> f + eps_a w (1-f).
+ * or exp(-Z/Z_a) with, Z_a = atomic_SF_metallicity): f -> f + eps_a w (1-f),
+ * in gas whose host galaxy has stars (galaxy_data.stellar_mass > 0).
  * Where H2 forms more slowly than the gas collapses (low Z), cold atomic
  * gas forms stars (Krumholz 2012; Glover & Clark 2012); outer disks and
  * dwarfs bound this at <~10-20% of the H2 efficiency per unit HI
@@ -485,8 +486,11 @@ INLINE static float star_formation_H2_fraction(
                                  starform->lowZ_KMT_metallicity));
   /* Atomic SF channel: cold non-molecular gas forms stars with a
    * fraction atomic_SF_efficiency of the H2 efficiency, tapered off with
-   * metallicity */
-  if (starform->atomic_SF_efficiency > 0.f) {
+   * metallicity. Only in galaxies that already have stars: the cold phase of
+   * starless (near-pristine) haloes sits at T_CMB only because the subgrid
+   * model gives it no heating, and has no metal cooling to form a CNM */
+  if (starform->atomic_SF_efficiency > 0.f &&
+      p->galaxy_data.stellar_mass > 0.f) {
     const float Z_solar_units =
         p->chemistry_data.metal_mass_fraction_total / starform->Z_solar;
     float w = 0.f;
@@ -1236,8 +1240,8 @@ INLINE static void starformation_print_backend(
 
   if (starform->atomic_SF_efficiency > 0.f)
     message(
-        "Atomic star formation: cold non-H2 gas forms stars at %g x the H2 "
-        "rate, weighted by %s %g Z_sun",
+        "Atomic star formation: cold non-H2 gas in galaxies with stars forms "
+        "stars at %g x the H2 rate, weighted by %s %g Z_sun",
         starform->atomic_SF_efficiency,
         starform->atomic_SF_taper == 1 ? "exp(-Z/Z_a) with Z_a =" : "Z <",
         starform->atomic_SF_metallicity);
