@@ -145,16 +145,14 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
       p->feedback_data.decoupling_delay_time -= dt_part;
       p->feedback_data.decoupled_time += dt_part;
 
-      /* Estimate if it will decouple in the next step, if so set flag=2 */
-      if (p->feedback_data.decoupling_delay_time <= dt_part) {
-        p->decoupled = 2;
-      }
-
       /**
        * Recouple under 4 conditions:
        * (1) Below the density threshold (ambient density, see below).
        * (2) If the stream radius is negative.
-       * (3) If the timer has run out. A jet particle then also has to be
+       * (3) If the timer runs out within the next step (the remaining delay
+       *     is at most the current step, the timer's resolution; waiting for
+       *     it in state 2, on the much shorter hydro step of a fast wind,
+       *     took tens of tiny steps). A jet particle then also has to be
        *     outside the ISM or no longer highly supersonic: recoupling a
        *     ~5000 km/s particle inside dense gas can drive a runaway in the
        *     viscous heating.
@@ -188,7 +186,7 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
                    p->feedback_data.escape_crossing_time &&
            rho_amb_nH_cgs > fb_props->recouple_ism_density_nH_cgs);
 
-      int timer_recouple = (p->feedback_data.decoupling_delay_time <= 0.f);
+      int timer_recouple = (p->feedback_data.decoupling_delay_time <= dt_part);
       if (timer_recouple && p->feedback_data.jet_decoupled) {
         int jet_ok = (rho_nH_cgs < fb_props->jet_recouple_nH_cgs);
 
@@ -247,8 +245,17 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
 
       if (recouple && p->decoupled == 1) {
         /* If it is recoupling, do one more decoupled step to set timestep etc
-         */
+         * (state 2 only when it recouples: a jet waiting for its density or
+         * Mach condition stays in state 1, on its firehose time-step). The
+         * timer is then over: the next step is much shorter than the one
+         * that tested it */
         p->decoupled = 2;
+        if (timer_recouple) p->feedback_data.decoupling_delay_time = 0.f;
+      } else if (!recouple && p->decoupled == 2) {
+        /* No longer recoupling (e.g. a jet back in dense gas) */
+        p->decoupled = 1;
+        cooling_subgrid_exit(&p->cooling_data, &xp->cooling_data,
+                             hydro_get_physical_density(p, cosmo));
       } else if (recouple) {
         /* extra decoupled step is done, now properly recouple */
         feedback_recouple_set_flags(p, xp, cosmo);
