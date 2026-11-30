@@ -668,34 +668,9 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
      * a sign flip for pj */
     hydro_get_average_kernel_gradient(pi, pj, G_i, G_j, G_ij);
 
-    /* Compute from j perspective to ensure perfectly anti-symmetric */
-    G_j[0] = 0.;
-    G_j[1] = 0.;
-    G_j[2] = 0.;
-
-    G_i[0] = 0.;
-    G_i[1] = 0.;
-    G_i[2] = 0.;
-
-    /* Swap G_i and G_j */
-    hydro_mat3x3_vec3_dot(pj->gradients.correction_matrix, dx_ij, G_j);
-    hydro_mat3x3_vec3_dot(pi->gradients.correction_matrix, dx_ij, G_i);
-
-    G_j[0] *= wj * hj_inv_dim;
-    G_j[1] *= wj * hj_inv_dim;
-    G_j[2] *= wj * hj_inv_dim;
-
-    G_i[0] *= wi * hi_inv_dim;
-    G_i[1] *= wi * hi_inv_dim;
-    G_i[2] *= wi * hi_inv_dim;
-
-    hydro_real_t G_ji[3] = {0., 0., 0.};
-    hydro_get_average_kernel_gradient(pj, pi, G_j, G_i, G_ji);
-
-    /* Average the two estimators */
-    G_ij[0] = 0.5 * (G_ij[0] - G_ji[0]);
-    G_ij[1] = 0.5 * (G_ij[1] - G_ji[1]);
-    G_ij[2] = 0.5 * (G_ij[2] - G_ji[2]);
+    /* The same estimate from j's perspective (dx_ij, i and j swapped) is
+     * exactly -G_ij: negation is exact and the averaging is symmetric in i
+     * and j, so G_ij is already perfectly anti-symmetric. */
 
     /* Check if G_ij is extremely misaligned with the radial direction */
     G_ij_norm = hydro_vec3_norm(G_ij);
@@ -1198,34 +1173,9 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
      * a sign flip for pj */
     hydro_get_average_kernel_gradient(pi, pj, G_i, G_j, G_ij);
 
-    /* Compute from j perspective to ensure perfectly anti-symmetric */
-    G_j[0] = 0.;
-    G_j[1] = 0.;
-    G_j[2] = 0.;
-
-    G_i[0] = 0.;
-    G_i[1] = 0.;
-    G_i[2] = 0.;
-
-    /* Swap G_i and G_j */
-    hydro_mat3x3_vec3_dot(pj->gradients.correction_matrix, dx_ij, G_j);
-    hydro_mat3x3_vec3_dot(pi->gradients.correction_matrix, dx_ij, G_i);
-
-    G_j[0] *= wj * hj_inv_dim;
-    G_j[1] *= wj * hj_inv_dim;
-    G_j[2] *= wj * hj_inv_dim;
-
-    G_i[0] *= wi * hi_inv_dim;
-    G_i[1] *= wi * hi_inv_dim;
-    G_i[2] *= wi * hi_inv_dim;
-
-    hydro_real_t G_ji[3] = {0., 0., 0.};
-    hydro_get_average_kernel_gradient(pj, pi, G_j, G_i, G_ji);
-
-    /* Average the two estimators */
-    G_ij[0] = 0.5 * (G_ij[0] - G_ji[0]);
-    G_ij[1] = 0.5 * (G_ij[1] - G_ji[1]);
-    G_ij[2] = 0.5 * (G_ij[2] - G_ji[2]);
+    /* The same estimate from j's perspective (dx_ij, i and j swapped) is
+     * exactly -G_ij: negation is exact and the averaging is symmetric in i
+     * and j, so G_ij is already perfectly anti-symmetric. */
 
     /* Check if G_ij is extremely misaligned with the radial direction */
     G_ij_norm = hydro_vec3_norm(G_ij);
