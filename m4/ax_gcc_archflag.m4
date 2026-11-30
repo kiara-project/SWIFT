@@ -149,6 +149,7 @@ case $host_cpu in
                            83?f??:*:*:*) ax_gcc_arch="znver2 znver1 btver2 btver1 amdfam10 k8" ;;
                            a0?f??:*:*:*) ax_gcc_arch="znver3 znver2 znver1 btver2 btver1 amdfam10 k8" ;;
                            a1?f??:*:*:*) ax_gcc_arch="znver4 znver3 znver2 znver1 btver2 btver1 amdfam10 k8" ;;
+                           b[[0124]]?f??:*:*:*) ax_gcc_arch="znver5 znver4 znver3 znver2 znver1 btver2 btver1 amdfam10 k8" ;;
 	    *???f??:*:*:*) ax_gcc_arch="amdfam10 k8" ;;
           esac ;;
 	*:746e6543:736c7561:48727561) # IDT / VIA (Centaur)
