@@ -43,9 +43,6 @@
 #include "pressure_floor.h"
 
 #include <float.h>
-#include <gsl/gsl_linalg.h>
-#include <gsl/gsl_matrix.h>
-#include <gsl/gsl_vector.h>
 
 /**
  * @brief Returns the comoving internal energy of a particle at the last
@@ -604,32 +601,87 @@ __attribute__((always_inline)) INLINE static void hydro_init_part(
 }
 
 /**
- * @brief Computes the condition number of a matrix A
+ * @brief Condition number of a 3x3 matrix: the ratio of its largest to its
+ * smallest singular value.
  *
+ * The singular values are the square roots of the eigenvalues of the
+ * symmetric matrix A^T A, which are computed in closed form (trigonometric
+ * solution of the characteristic cubic). Agrees with an SVD to ~1e-5
+ * relative for condition numbers up to ~600 (much better near 1).
  *
- * @param A The matrix to compute the condition number of.
+ * @param A The matrix.
+ * @return The condition number, or const_condition_number_upper_limit if A
+ * is singular.
  */
 __attribute__((always_inline)) INLINE static double condition_number(
-    gsl_matrix *A) {
+    const double A[3][3]) {
 
-  gsl_matrix *A_copy = gsl_matrix_alloc(3, 3);
-  gsl_matrix_memcpy(A_copy, A);
+  double M[3][3];
+  for (int i = 0; i < 3; i++) {
+    for (int j = i; j < 3; j++) {
+      M[i][j] = A[0][i] * A[0][j] + A[1][i] * A[1][j] + A[2][i] * A[2][j];
+      M[j][i] = M[i][j];
+    }
+  }
 
-  gsl_vector *S = gsl_vector_alloc(3);
-  gsl_vector *work = gsl_vector_alloc(3);
-  gsl_matrix *V = gsl_matrix_alloc(3, 3);
+  const double p1 = M[0][1] * M[0][1] + M[0][2] * M[0][2] + M[1][2] * M[1][2];
+  const double q = (M[0][0] + M[1][1] + M[2][2]) / 3.;
+  const double d0 = M[0][0] - q;
+  const double d1 = M[1][1] - q;
+  const double d2 = M[2][2] - q;
+  const double p2 = d0 * d0 + d1 * d1 + d2 * d2 + 2. * p1;
 
-  gsl_linalg_SV_decomp(A_copy, V, S, work);
+  double l_max, l_min;
+  if (p2 <= 1e-30 * q * q) {
+    /* A multiple of the identity (or zero) */
+    l_max = fmax(M[0][0], fmax(M[1][1], M[2][2]));
+    l_min = fmin(M[0][0], fmin(M[1][1], M[2][2]));
+  } else {
+    const double p = sqrt(p2 / 6.);
+    const double p_inv = 1. / p;
+    const double b00 = d0 * p_inv, b11 = d1 * p_inv, b22 = d2 * p_inv;
+    const double b01 = M[0][1] * p_inv, b02 = M[0][2] * p_inv;
+    const double b12 = M[1][2] * p_inv;
+    double r = 0.5 * (b00 * (b11 * b22 - b12 * b12) -
+                      b01 * (b01 * b22 - b12 * b02) +
+                      b02 * (b01 * b12 - b11 * b02));
+    r = fmin(fmax(r, -1.), 1.);
+    const double phi = acos(r) / 3.;
+    l_max = q + 2. * p * cos(phi);
+    l_min = q + 2. * p * cos(phi + 2. * M_PI / 3.);
+  }
 
-  double s_max = gsl_vector_get(S, 0);
-  double s_min = gsl_vector_get(S, 2);
+  if (!(l_min > 0.) || !(l_max > 0.)) return const_condition_number_upper_limit;
+  return sqrt(l_max / l_min);
+}
 
-  gsl_matrix_free(A_copy);
-  gsl_matrix_free(V);
-  gsl_vector_free(S);
-  gsl_vector_free(work);
+/**
+ * @brief Inverse of a 3x3 matrix (adjugate over determinant).
+ *
+ * @param A The matrix.
+ * @param B (return) The inverse of A.
+ * @return 1 on success, 0 if A is singular.
+ */
+__attribute__((always_inline)) INLINE static int hydro_mat3x3_invert(
+    const double A[3][3], double B[3][3]) {
 
-  return (s_min != 0.) ? s_max / s_min : const_condition_number_upper_limit;
+  const double c00 = A[1][1] * A[2][2] - A[1][2] * A[2][1];
+  const double c01 = A[1][2] * A[2][0] - A[1][0] * A[2][2];
+  const double c02 = A[1][0] * A[2][1] - A[1][1] * A[2][0];
+  const double det = A[0][0] * c00 + A[0][1] * c01 + A[0][2] * c02;
+  if (det == 0.) return 0;
+  const double det_inv = 1. / det;
+
+  B[0][0] = c00 * det_inv;
+  B[1][0] = c01 * det_inv;
+  B[2][0] = c02 * det_inv;
+  B[0][1] = (A[0][2] * A[2][1] - A[0][1] * A[2][2]) * det_inv;
+  B[1][1] = (A[0][0] * A[2][2] - A[0][2] * A[2][0]) * det_inv;
+  B[2][1] = (A[0][1] * A[2][0] - A[0][0] * A[2][1]) * det_inv;
+  B[0][2] = (A[0][1] * A[1][2] - A[0][2] * A[1][1]) * det_inv;
+  B[1][2] = (A[0][2] * A[1][0] - A[0][0] * A[1][2]) * det_inv;
+  B[2][2] = (A[0][0] * A[1][1] - A[0][1] * A[1][0]) * det_inv;
+  return 1;
 }
 
 /**
@@ -1533,26 +1585,16 @@ __attribute__((always_inline)) INLINE static void hydro_end_density(
   }
 
   /* Invert the aux_norm matrix */
-  gsl_matrix_view A_view = gsl_matrix_view_array((double *)aux_norm, 3, 3);
-  gsl_matrix *A = &A_view.matrix;
-
-  double cond = condition_number(A);
-  if (cond < const_condition_number_upper_limit) {
-    gsl_matrix *A_inv = gsl_matrix_alloc(3, 3);
-    gsl_permutation *p_perm = gsl_permutation_alloc(3);
-    int signum;
-
-    gsl_linalg_LU_decomp(A, p_perm, &signum);
-    gsl_linalg_LU_invert(A, p_perm, A_inv);
+  double A_inv[3][3];
+  const double cond = condition_number(aux_norm);
+  if (cond < const_condition_number_upper_limit &&
+      hydro_mat3x3_invert(aux_norm, A_inv)) {
 
     for (int i = 0; i < 3; i++) {
-      p->gradients.velocity_tensor_aux_norm[i][0] = gsl_matrix_get(A_inv, i, 0);
-      p->gradients.velocity_tensor_aux_norm[i][1] = gsl_matrix_get(A_inv, i, 1);
-      p->gradients.velocity_tensor_aux_norm[i][2] = gsl_matrix_get(A_inv, i, 2);
+      p->gradients.velocity_tensor_aux_norm[i][0] = A_inv[i][0];
+      p->gradients.velocity_tensor_aux_norm[i][1] = A_inv[i][1];
+      p->gradients.velocity_tensor_aux_norm[i][2] = A_inv[i][2];
     }
-
-    gsl_matrix_free(A_inv);
-    gsl_permutation_free(p_perm);
 
     /* aux_norm is equation 20 in Rosswog 2020, finalize the gradient in 19 */
     hydro_real_t aux_matrix[3][3] = {0};
@@ -1771,7 +1813,7 @@ __attribute__((always_inline)) INLINE static void hydro_end_gradient(
   p->gradients.u[1] *= h_inv_dim;
   p->gradients.u[2] *= h_inv_dim;
 
-  /* Temporary double for GSL */
+  /* Double-precision copy for the inversion */
   double correction_matrix[3][3] = {0};
 
   /* Apply correct normalisation */
@@ -1800,27 +1842,16 @@ __attribute__((always_inline)) INLINE static void hydro_end_gradient(
   }
 
   /* Invert the p->gradients.correction_matrix[3][3] matrix */
-  gsl_matrix_view C_view =
-      gsl_matrix_view_array((double *)correction_matrix, 3, 3);
-  gsl_matrix *C = &C_view.matrix;
-
-  const double cond = condition_number(C);
-  if (cond < const_condition_number_upper_limit) {
-    gsl_matrix *C_inv = gsl_matrix_alloc(3, 3);
-    gsl_permutation *p_perm = gsl_permutation_alloc(3);
-    int signum;
-
-    gsl_linalg_LU_decomp(C, p_perm, &signum);
-    gsl_linalg_LU_invert(C, p_perm, C_inv);
+  double C_inv[3][3];
+  const double cond = condition_number(correction_matrix);
+  if (cond < const_condition_number_upper_limit &&
+      hydro_mat3x3_invert(correction_matrix, C_inv)) {
 
     for (int k = 0; k < 3; k++) {
-      p->gradients.correction_matrix[k][0] = gsl_matrix_get(C_inv, k, 0);
-      p->gradients.correction_matrix[k][1] = gsl_matrix_get(C_inv, k, 1);
-      p->gradients.correction_matrix[k][2] = gsl_matrix_get(C_inv, k, 2);
+      p->gradients.correction_matrix[k][0] = C_inv[k][0];
+      p->gradients.correction_matrix[k][1] = C_inv[k][1];
+      p->gradients.correction_matrix[k][2] = C_inv[k][2];
     }
-
-    gsl_matrix_free(C_inv);
-    gsl_permutation_free(p_perm);
   } else {
 #ifdef MAGMA2_DEBUG_CHECKS
     for (int k = 0; k < 3; k++) {
