@@ -2236,6 +2236,18 @@ static void cooling_sputter_dust_bins(
 }
 
 /**
+ * @brief Next number in [0, 1) from a splitmix64 stream (Steele et al. 2014),
+ * for the many grain velocities drawn per particle and step.
+ */
+static inline double cooling_splitmix64_unit(uint64_t *state) {
+  uint64_t z = (*state += 0x9E3779B97F4A7C15ULL);
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+  z ^= z >> 31;
+  return (double)(z >> 11) * (1. / 9007199254740992.);
+}
+
+/**
  * @brief Grain-grain collisions, coagulation and shattering, between the
  * size bins (Li et al. 2021, section 2.5.3).
  *
@@ -2337,9 +2349,18 @@ static void cooling_dust_collisions(
              sigma_max) /
         sqrt(3.);
 
-  /* Reproducible random numbers from the particle ID and the time */
+  /* Reproducible random numbers from the particle ID and the time: two
+   * SWIFT draws seed a local splitmix64 stream for all the grain velocities
+   * of this particle and step (~120 normals; one SWIFT draw costs as much as
+   * the rest of this function) */
   integertime_t seed_time;
   memcpy(&seed_time, &time, sizeof(seed_time));
+  const double seed_a = random_unit_interval_part_ID_and_index(
+      p->id, 0, seed_time, random_number_dust_collisions);
+  const double seed_b = random_unit_interval_part_ID_and_index(
+      p->id, 1, seed_time, random_number_dust_collisions);
+  uint64_t rng_state = ((uint64_t)(seed_a * 9007199254740992.)) ^
+                       (((uint64_t)(seed_b * 9007199254740992.)) << 11);
 
   struct kiara_dust_collision_operator op, shattering;
   for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++) {
@@ -2350,18 +2371,18 @@ static void cooling_dust_collisions(
     }
     if (!(sum > 0.)) continue;
 
-    /* Gaussian velocity components (Box-Muller) */
+    /* Gaussian velocity components (Box-Muller, both outputs of each pair) */
     double velocity[KIARA_DUST_N_BINS][3];
-    for (int i = 0; i < KIARA_DUST_N_BINS; i++)
-      for (int k = 0; k < 3; k++) {
-        const int index = 2 * (3 * (KIARA_DUST_N_BINS * m + i) + k);
-        const double u1 =
-            1. - random_unit_interval_part_ID_and_index(
-                     p->id, index, seed_time, random_number_dust_collisions);
-        const double u2 = random_unit_interval_part_ID_and_index(
-            p->id, index + 1, seed_time, random_number_dust_collisions);
-        velocity[i][k] = sigma[i] * sqrt(-2. * log(u1)) * cos(2. * M_PI * u2);
-      }
+    double *v_flat = &velocity[0][0];
+    for (int n = 0; n < 3 * KIARA_DUST_N_BINS; n += 2) {
+      const double u1 = 1. - cooling_splitmix64_unit(&rng_state); /* (0,1] */
+      const double u2 = cooling_splitmix64_unit(&rng_state);
+      const double rad = sqrt(-2. * log(u1));
+      const double ang = 2. * M_PI * u2;
+      v_flat[n] = sigma[n / 3] * rad * cos(ang);
+      if (n + 1 < 3 * KIARA_DUST_N_BINS)
+        v_flat[n + 1] = sigma[(n + 1) / 3] * rad * sin(ang);
+    }
 
     /* Collision kernels and products; where both apply to a pair (never,
      * with the default thresholds) the products are rate-weighted */
