@@ -1113,6 +1113,77 @@ hydro_vector_van_leer_phi(const hydro_real_t (*restrict grad_i)[3],
  * @param hess The Hessian of the field at the particle.
  * @param f_reconstructed The reconstructed field at the mid-point (2nd order).
  */
+/**
+ * @brief Damping factor of the van Leer limiter for small eta (the kernel
+ * radius in units of the smoothing length) of either particle.
+ */
+__attribute__((always_inline)) INLINE static hydro_real_t
+hydro_van_leer_damping(const hydro_real_t eta_i, const hydro_real_t eta_j) {
+
+  const hydro_real_t eta_ij = min(eta_i, eta_j);
+  if (eta_ij > magma2_slope_limiter_eta_crit) return 1.f;
+  const hydro_real_t diff =
+      (eta_ij - magma2_slope_limiter_eta_crit) / const_slope_limiter_eta_fold;
+  return exp(-diff * diff);
+}
+
+/**
+ * @brief Symmetric van Leer limiter of a pair from the projections g_i and
+ * g_j of the two particles' gradients on the pair separation.
+ *
+ * Equal (to rounding) to the minimum of hydro_van_leer_phi() evaluated
+ * from both particles' perspectives, A_ij = g_i / g_j and A_ji = g_j / g_i:
+ * 4 A / (1 + A)^2 is invariant under A -> 1 / A, and each perspective
+ * returns 0 when its denominator is below 1e-10 in magnitude.
+ */
+__attribute__((always_inline)) INLINE static hydro_real_t
+hydro_van_leer_phi_sym(const hydro_real_t g_i, const hydro_real_t g_j,
+                       const hydro_real_t damping) {
+
+  if (g_i * g_j <= 0.f || fabsf(g_i) < 1.e-10f || fabsf(g_j) < 1.e-10f)
+    return 0.f;
+
+  const hydro_real_t g_sum = g_i + g_j;
+  hydro_real_t phi = (4.f * g_i * g_j) / (g_sum * g_sum);
+  phi = fmin(1.f, phi);
+  phi = fmax(0.f, phi);
+  phi *= damping;
+  phi = fmin(1.f, phi);
+  phi = fmax(0.f, phi);
+  return phi;
+}
+
+/**
+ * @brief Symmetric van Leer limiter for a scalar field (see
+ * hydro_van_leer_phi_sym()).
+ */
+__attribute__((always_inline)) INLINE static hydro_real_t
+hydro_scalar_van_leer_phi_sym(const hydro_real_t *restrict grad_i,
+                              const hydro_real_t *restrict grad_j,
+                              const hydro_real_t *restrict dx,
+                              const hydro_real_t damping) {
+
+  return hydro_van_leer_phi_sym(hydro_vec3_vec3_dot(grad_i, dx),
+                                hydro_vec3_vec3_dot(grad_j, dx), damping);
+}
+
+/**
+ * @brief Symmetric van Leer limiter for a vector field (see
+ * hydro_van_leer_phi_sym()).
+ */
+__attribute__((always_inline)) INLINE static hydro_real_t
+hydro_vector_van_leer_phi_sym(const hydro_real_t (*restrict grad_i)[3],
+                              const hydro_real_t (*restrict grad_j)[3],
+                              const hydro_real_t *restrict dx,
+                              const hydro_real_t damping) {
+
+  hydro_real_t delta_ij[3][3] = {0};
+  hydro_vec3_vec3_outer(dx, dx, delta_ij);
+  return hydro_van_leer_phi_sym(hydro_mat3x3_mat3x3_dot(grad_i, delta_ij),
+                                hydro_mat3x3_mat3x3_dot(grad_j, delta_ij),
+                                damping);
+}
+
 __attribute__((always_inline)) INLINE static void
 hydro_scalar_second_order_reconstruction(const hydro_real_t phi,
                                          const hydro_real_t *restrict dx,

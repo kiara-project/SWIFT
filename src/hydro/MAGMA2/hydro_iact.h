@@ -742,17 +742,15 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
     /* Important: Rosswog 2020 h_i and h_j are without kernel_gamma. Therefore,
      * use xi and xj in the slope limiting procedure. */
 
-    /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_vec =
-        hydro_vector_van_leer_phi(pi->gradients.velocity_tensor,
-                                  pj->gradients.velocity_tensor, dx_ij, xi, xj);
-
-    const hydro_real_t phi_ji_vec =
-        hydro_vector_van_leer_phi(pj->gradients.velocity_tensor,
-                                  pi->gradients.velocity_tensor, dx_ji, xj, xi);
+    /* Compute global Van Leer limiter (scalar, not component-wise), the
+     * same from both particles' perspectives. The damping is shared by the
+     * velocity and internal energy limiters. */
+    const hydro_real_t van_leer_damping = hydro_van_leer_damping(xi, xj);
+    hydro_real_t phi_vec_sym = hydro_vector_van_leer_phi_sym(
+        pi->gradients.velocity_tensor, pj->gradients.velocity_tensor, dx_ij,
+        van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_vec_sym = fmin(phi_ij_vec, phi_ji_vec);
     phi_vec_sym = fmin(1., phi_vec_sym);
     phi_vec_sym = fmax(0., phi_vec_sym);
 
@@ -795,13 +793,10 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
     hydro_real_t uj_reconstructed = 0.;
 
     /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_scalar = hydro_scalar_van_leer_phi(
-        pi->gradients.u, pj->gradients.u, dx_ij, xi, xj);
-    const hydro_real_t phi_ji_scalar = hydro_scalar_van_leer_phi(
-        pj->gradients.u, pi->gradients.u, dx_ji, xj, xi);
+    hydro_real_t phi_scalar_sym = hydro_scalar_van_leer_phi_sym(
+        pi->gradients.u, pj->gradients.u, dx_ij, van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_scalar_sym = fmin(phi_ij_scalar, phi_ji_scalar);
     phi_scalar_sym = fmin(1., phi_scalar_sym);
     phi_scalar_sym = fmax(0., phi_scalar_sym);
 
@@ -1245,16 +1240,15 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
     /* Important: Rosswog 2020 h_i and h_j are without kernel_gamma. Therefore,
      * use xi and xj in the slope limiting procedure. */
 
-    /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_vec =
-        hydro_vector_van_leer_phi(pi->gradients.velocity_tensor,
-                                  pj->gradients.velocity_tensor, dx_ij, xi, xj);
-    const hydro_real_t phi_ji_vec =
-        hydro_vector_van_leer_phi(pj->gradients.velocity_tensor,
-                                  pi->gradients.velocity_tensor, dx_ji, xj, xi);
+    /* Compute global Van Leer limiter (scalar, not component-wise), the
+     * same from both particles' perspectives. The damping is shared by the
+     * velocity and internal energy limiters. */
+    const hydro_real_t van_leer_damping = hydro_van_leer_damping(xi, xj);
+    hydro_real_t phi_vec_sym = hydro_vector_van_leer_phi_sym(
+        pi->gradients.velocity_tensor, pj->gradients.velocity_tensor, dx_ij,
+        van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_vec_sym = fmin(phi_ij_vec, phi_ji_vec);
     phi_vec_sym = fmin(1., phi_vec_sym);
     phi_vec_sym = fmax(0., phi_vec_sym);
 
@@ -1297,13 +1291,10 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
     hydro_real_t uj_reconstructed = 0.;
 
     /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_scalar = hydro_scalar_van_leer_phi(
-        pi->gradients.u, pj->gradients.u, dx_ij, xi, xj);
-    const hydro_real_t phi_ji_scalar = hydro_scalar_van_leer_phi(
-        pj->gradients.u, pi->gradients.u, dx_ji, xj, xi);
+    hydro_real_t phi_scalar_sym = hydro_scalar_van_leer_phi_sym(
+        pi->gradients.u, pj->gradients.u, dx_ij, van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_scalar_sym = fmin(phi_ij_scalar, phi_ji_scalar);
     phi_scalar_sym = fmin(1., phi_scalar_sym);
     phi_scalar_sym = fmax(0., phi_scalar_sym);
 
