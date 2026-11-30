@@ -78,8 +78,13 @@ black_holes_max_merging_distance2(const struct bpart *bi,
 /**
  * @brief Set direction of black hole feedback kick
  *
+ * Along an axis (dir_flag 1, 2, 4), the kick points away from the BH: its
+ * sign is that of (x_gas - x_BH) . axis, so the gas on either side of the
+ * BH is kicked to its own side (bipolar within each step).
+ *
  * @param bi Black hole particle.
  * @param pj Gas particle being kicked.
+ * @param dx Comoving separation (x_BH - x_gas), periodically wrapped.
  * @param ti_current Current integer time value (for random numbers).
  * @param dir_flag Flag to choose direction: 0=random, 1=L_gas, 2=L_BH,
  * 3=outwards, 4=BH spin axis.
@@ -87,11 +92,12 @@ black_holes_max_merging_distance2(const struct bpart *bi,
  */
 __attribute__((always_inline)) INLINE static float
 black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
+                              const float dx[3],
                               const integertime_t ti_current,
                               const int dir_flag, float *dir) {
 
   float kick_dir = 1.f;
-  double random_number = 1.;
+  int along_axis = 0;
   switch (dir_flag) {
     /* Isotropic: one random direction per BH per step (same for all
      * particles, for coherence); theta and phi use independent streams */
@@ -115,9 +121,7 @@ black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
       dir[0] = bi->angular_momentum_gas[0];
       dir[1] = bi->angular_momentum_gas[1];
       dir[2] = bi->angular_momentum_gas[2];
-      random_number =
-          random_unit_interval(bi->id, ti_current, random_number_BH_feedback);
-      kick_dir = (random_number > 0.5) ? 1.f : -1.f;
+      along_axis = 1;
       break;
 
     /* Along the accreted angular momentum of the gas */
@@ -128,16 +132,14 @@ black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
           bi->accreted_angular_momentum[1] + bi->swallowed_angular_momentum[1];
       dir[2] =
           bi->accreted_angular_momentum[2] + bi->swallowed_angular_momentum[2];
-      random_number =
-          random_unit_interval(bi->id, ti_current, random_number_BH_feedback);
-      kick_dir = (random_number > 0.5) ? 1.f : -1.f;
+      along_axis = 1;
       break;
 
     /* Outwards from BH*/
     case 3:
-      dir[0] = pj->x[0] - bi->x[0];
-      dir[1] = pj->x[1] - bi->x[1];
-      dir[2] = pj->x[2] - bi->x[2];
+      dir[0] = -dx[0];
+      dir[1] = -dx[1];
+      dir[2] = -dx[2];
       break;
 
     /* Along the BH spin axis (bipolar) */
@@ -145,14 +147,27 @@ black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
       dir[0] = bi->jet_direction[0];
       dir[1] = bi->jet_direction[1];
       dir[2] = bi->jet_direction[2];
-      random_number =
-          random_unit_interval(bi->id, ti_current, random_number_BH_feedback);
-      kick_dir = (random_number > 0.5) ? 1.f : -1.f;
+      along_axis = 1;
       break;
 
     default:
       error("dir_flag=%d but must be 0, 1, 2, 3 or 4", dir_flag);
       break;
+  }
+
+  /* Along an axis: kick away from the BH, to the side the gas is on. Gas
+   * exactly in the mid-plane gets a random side. */
+  if (along_axis) {
+    const float side = -(dx[0] * dir[0] + dx[1] * dir[1] + dx[2] * dir[2]);
+    if (side > 0.f)
+      kick_dir = 1.f;
+    else if (side < 0.f)
+      kick_dir = -1.f;
+    else
+      kick_dir = (random_unit_interval_two_IDs(bi->id, pj->id, ti_current,
+                                               random_number_BH_feedback) > 0.5)
+                     ? 1.f
+                     : -1.f;
   }
 
   return kick_dir;
@@ -645,9 +660,10 @@ runner_iact_nonsym_bh_gas_swallow(
     }
   }
 
-  /* Draw a random number (Note mixing both IDs) */
-  const float rand = random_unit_interval(bi->id + pj->id, ti_current,
-                                          random_number_BH_swallow);
+  /* Draw a random number (both IDs, mixed non-linearly so that different
+   * pairs do not share a number) */
+  const float rand = random_unit_interval_two_IDs(bi->id, pj->id, ti_current,
+                                                  random_number_BH_swallow);
   float new_gas_mass = pj_mass_orig;
 
   /* Are we lucky? */
@@ -777,8 +793,8 @@ runner_iact_nonsym_bh_gas_swallow(
     if (bi->ngb_mass < bh_props->jet_minimum_reservoir_mass) return;
 
     float jet_prob = bi->jet_mass_reservoir * kernel_wt;
-    const float rand_jet = random_unit_interval(bi->id + pj->id, ti_current,
-                                                random_number_BH_kick);
+    const float rand_jet = random_unit_interval_two_IDs(
+        bi->id, pj->id, ti_current, random_number_BH_kick);
 
     /* Here the particle is also identified to be kicked out as a jet */
     if (rand_jet < jet_prob) {
@@ -1218,8 +1234,9 @@ runner_iact_nonsym_bh_gas_feedback(
           pj->sf_data.SFR > 0.f) {
 #endif
         /* Decide if we will kick the gas, if not it will be heated */
-        const float rand_adaf_kick = random_unit_interval(
-            bi->id + 2 * pj->id, ti_current, random_number_BH_kick);
+        /* Streams independent of the jet decision (BH_kick) */
+        const float rand_adaf_kick = random_unit_interval_two_IDs(
+            bi->id, pj->id, ti_current, random_number_BH_feedback);
 
         /* If kicking, set wind speed using the available energy */
         if (bh_props->adaf_kick_factor > rand_adaf_kick) {
@@ -1243,8 +1260,8 @@ runner_iact_nonsym_bh_gas_feedback(
           if (v_min > 0.f && bh_props->adaf_wind_speed < 0.f &&
               v_kick < v_min) {
             const float p_kick = (v_kick * v_kick) / (v_min * v_min);
-            const float rand_min = random_unit_interval(
-                bi->id + 3 * pj->id, ti_current, random_number_BH_kick);
+            const float rand_min = random_unit_interval_two_IDs(
+                bi->id, pj->id, ti_current, random_number_BH_reposition);
             if (rand_min < p_kick) {
               v_kick = v_min;
             } else {
@@ -1389,7 +1406,7 @@ runner_iact_nonsym_bh_gas_feedback(
     }
 
     float dirsign =
-        black_hole_set_kick_direction(bi, pj, ti_current, dir_flag, dir);
+        black_hole_set_kick_direction(bi, pj, dx, ti_current, dir_flag, dir);
 
     /* Do the kick */
     const float norm =
