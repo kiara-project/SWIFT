@@ -1463,8 +1463,16 @@ black_holes_moster13_log_mstar(const double log_Mh, const double z) {
  * T_vir = 9.52e7 K (M_h / 1e15 Msun)^(2/3) (1 + z), with M_h >= 6.3e11 Msun
  * and M_h estimated either from the BH mass (by-eye fit to Fig. 6 of
  * Zhang+23, 2305.06803; virial_temperature_model 0) or from the host galaxy
- * stellar mass by inverting the Moster+13 relation (model 1). Model 1 falls
- * back to model 0 when the BH has no host galaxy yet.
+ * stellar mass by inverting the Moster+13 relation (model 1). Models 1 and 2
+ * fall back to model 0 when the BH has no host galaxy yet.
+ *
+ * Model 1 breaks down at the high-mass end: the Moster+13 M*(M_h) is very
+ * flat there at high z (M* ~ M_h^0.17 at z = 2), so galaxies above it map
+ * onto enormous haloes (up to the 1e16 Msun limit, T_vir ~ 1e9 K).
+ * Model 2 is a direct power law in M*,
+ *   log10 T_vir = logT0 + z_slope log10(1+z) + mstar_slope (log10 M* - 11),
+ * fit to the simulated central galaxies; the same M_h >= 6.3e11 Msun floor
+ * applies. ObsidianAGN:virial_temperature_max_K caps T_vir in all models.
  *
  * The M_BH-based estimate tracks the simulated BH-halo relation: BHs that
  * sit above Zhang+23 get a T_vir several times that of their real halo.
@@ -1480,6 +1488,22 @@ black_holes_virial_temperature(const struct black_holes_props *props,
   const double mstar_msun =
       bp->galaxy_data.stellar_mass * props->mass_to_solar_mass;
   double halo_mass;
+  double T_vir;
+
+  /* T_vir of the halo-mass floor */
+  const double T_floor = 9.52e7 * pow(6.3e11 * 1.e-15, 0.6666) *
+                         props->T_K_to_int * (1. + cosmo->z);
+
+  if (props->virial_temperature_model == 2 && mstar_msun > 0.) {
+    const double log_T =
+        props->virial_temperature_logT0 +
+        props->virial_temperature_z_slope * log10(1. + cosmo->z) +
+        props->virial_temperature_mstar_slope * (log10(mstar_msun) - 11.);
+    T_vir = fmax(pow(10., log_T) * props->T_K_to_int, T_floor);
+    if (props->virial_temperature_max > 0.f)
+      T_vir = fmin(T_vir, props->virial_temperature_max);
+    return T_vir;
+  }
 
   if (props->virial_temperature_model == 1 && mstar_msun > 0.) {
     /* Bisect the monotonic Moster+13 M*(M_h) for M_h in [1e9, 1e16] Msun */
@@ -1506,8 +1530,11 @@ black_holes_virial_temperature(const struct black_holes_props *props,
   }
   if (halo_mass < 6.3e11) halo_mass = 6.3e11;
 
-  return 9.52e7 * pow(halo_mass * 1.e-15, 0.6666) * props->T_K_to_int *
-         (1. + cosmo->z);
+  T_vir = 9.52e7 * pow(halo_mass * 1.e-15, 0.6666) * props->T_K_to_int *
+          (1. + cosmo->z);
+  if (props->virial_temperature_max > 0.f)
+    T_vir = fmin(T_vir, props->virial_temperature_max);
+  return T_vir;
 }
 
 /**

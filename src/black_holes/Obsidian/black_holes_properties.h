@@ -325,8 +325,18 @@ struct black_holes_props {
 
   /*! Halo virial temperature estimate used for the jet temperature and the
    * ADAF heating cap: 0 = halo mass from M_BH (Zhang+23 fit), 1 = halo mass
-   * from the host galaxy stellar mass (inverse Moster+13 SMHM relation) */
+   * from the host galaxy stellar mass (inverse Moster+13 SMHM relation),
+   * 2 = direct power law in the host galaxy stellar mass */
   int virial_temperature_model;
+
+  /*! Model 2: log10 T_vir [K] = logT0 + z_slope log10(1+z)
+   * + mstar_slope (log10 M*[Msun] - 11) */
+  float virial_temperature_logT0;
+  float virial_temperature_z_slope;
+  float virial_temperature_mstar_slope;
+
+  /*! Upper limit on T_vir in all models (internal units; <= 0: none) */
+  float virial_temperature_max;
 
   /*! Above this density we should shut off cooling for heated particles */
   double adaf_heating_n_H_threshold_cgs;
@@ -1639,9 +1649,22 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->virial_temperature_model = parser_get_opt_param_int(
       params, "ObsidianAGN:virial_temperature_model", 0);
-  if (bp->virial_temperature_model != 0 && bp->virial_temperature_model != 1)
-    error("ObsidianAGN:virial_temperature_model must be 0 (M_BH, Zhang+23) "
-          "or 1 (host galaxy M*, Moster+13)");
+  if (bp->virial_temperature_model < 0 || bp->virial_temperature_model > 2)
+    error("ObsidianAGN:virial_temperature_model must be 0 (M_BH, Zhang+23), "
+          "1 (host galaxy M*, Moster+13) or 2 (host galaxy M*, power law)");
+
+  /* Model 2 defaults: fit to the central galaxies of a KIARA s50n512 run
+   * (z = 0-3, M* > 10^10.5 Msun, 0.12 dex scatter), with T_vir from their
+   * M200c by the same formula as models 0 and 1 */
+  bp->virial_temperature_logT0 = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_logT0", 6.19f);
+  bp->virial_temperature_z_slope = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_z_slope", 1.25f);
+  bp->virial_temperature_mstar_slope = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_mstar_slope", 0.70f);
+  bp->virial_temperature_max = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_max_K", 0.f);
+  bp->virial_temperature_max *= T_K_to_int;
 
   bp->adaf_heating_n_H_threshold_cgs = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_heating_n_H_threshold_cgs", 0.13f);
