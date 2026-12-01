@@ -35,6 +35,7 @@
 #endif
 
 /* This object's header. */
+#include "parser_mass.h"
 #include "fof.h"
 
 /* Local headers. */
@@ -118,7 +119,24 @@ void fof_set_current_types(const struct fof_props *props) {
 }
 
 /**
+ * @brief Full name of a parameter of a FOF finder ("<section>:<name>").
+ *
+ * @param buf Buffer of size PARSER_MAX_LINE_SIZE to write the name to.
+ * @param section The parameter section of the finder.
+ * @param name The parameter name.
+ */
+static const char *fof_param_name(char *buf, const char *section,
+                                  const char *name) {
+  snprintf(buf, PARSER_MAX_LINE_SIZE, "%s:%s", section, name);
+  return buf;
+}
+
+/**
  * @brief Initialise the properties of the FOF code.
+ *
+ * The halo finder reads the "FOF" parameter section. With
+ * WITH_FOF_GALAXIES, a second finder for the galaxies reads the
+ * "FOFGalaxies" section.
  *
  * @param props the #fof_props structure to fill.
  * @param params the parameter file parser.
@@ -126,13 +144,39 @@ void fof_set_current_types(const struct fof_props *props) {
  * @param us The internal unit system.
  * @param stand_alone_fof Are we initialising for stand-alone? (1) or
  * on-the-fly? (0)
+ * @param galaxy_mode Is this the galaxy finder (1) or the halo finder (0)?
  */
 void fof_init(struct fof_props *props, struct swift_params *params,
               const struct phys_const *phys_const, const struct unit_system *us,
-              const int stand_alone_fof) {
+              const int stand_alone_fof, const int galaxy_mode) {
+
+#ifndef WITH_FOF_GALAXIES
+  if (galaxy_mode)
+    error("The FoF galaxy finder needs SWIFT built with WITH_FOF_GALAXIES.");
+#endif
+  props->galaxy_mode = galaxy_mode;
+  snprintf(props->section, sizeof(props->section), "%s",
+           galaxy_mode ? "FOFGalaxies" : "FOF");
+  const char *sec = props->section;
+  char name[PARSER_MAX_LINE_SIZE];
+#define FOF_PARAM(x) fof_param_name(name, sec, x)
+
+#ifdef WITH_FOF_GALAXIES
+  /* The FOF section used to configure the galaxy finder in Kiara builds.
+   * It is now the halo finder: refuse old parameter files rather than
+   * silently running the halo finder with galaxy settings. */
+  if (!galaxy_mode &&
+      (parser_does_param_exist(params, "FOF:cold_gas_temperature_threshold") ||
+       parser_does_param_exist(params, "FOF:cold_gas_n_H_threshold_cgs") ||
+       parser_does_param_exist(params, "FOF:galaxy_min_sf_particles")))
+    error(
+        "The FOF section is now the halo finder; the galaxy finder is "
+        "configured in the FOFGalaxies section. Please move the galaxy "
+        "settings there and give FOF halo-finder settings.");
+#endif
 
   /* Base name for the FOF output file */
-  parser_get_param_string(params, "FOF:basename", props->base_name);
+  parser_get_param_string(params, FOF_PARAM("basename"), props->base_name);
 
   /* Check that we can write outputs by testing if the output
    * directory exists and is searchable and writable. */
@@ -142,9 +186,11 @@ void fof_init(struct fof_props *props, struct swift_params *params,
   if (engine_rank == 0) safe_checkdir(dirp, /*create=*/1);
 
   /* Read the minimum group size. */
-  const int min_group_size = parser_get_param_int(params, "FOF:min_group_size");
+  const int min_group_size =
+      parser_get_param_int(params, FOF_PARAM("min_group_size"));
   if (min_group_size < 2)
-    error("FOF:min_group_size must be at least 2 (got %d).", min_group_size);
+    error("%s:min_group_size must be at least 2 (got %d).", sec,
+          min_group_size);
   props->min_group_size = min_group_size;
 
   /* Read whether we're doing FoF calls to seed black holes. */
@@ -152,87 +198,97 @@ void fof_init(struct fof_props *props, struct swift_params *params,
   props->seed_black_holes_enabled = 0;
 #else
   props->seed_black_holes_enabled =
-      parser_get_param_int(params, "FOF:seed_black_holes_enabled");
+      parser_get_param_int(params, FOF_PARAM("seed_black_holes_enabled"));
 #endif
+
+  /* Periodic calls: always when seeding, otherwise optional (e.g. for the
+   * halo or galaxy properties carried by the particles) */
+  props->periodic_calls = parser_get_opt_param_int(
+      params, FOF_PARAM("periodic_calls"), props->seed_black_holes_enabled);
+  if (props->seed_black_holes_enabled) props->periodic_calls = 1;
 
   /* Read the default group ID of particles in groups below the minimum group
    * size. */
   const int group_id_default = parser_get_opt_param_int(
-      params, "FOF:group_id_default", fof_props_default_group_id);
+      params, FOF_PARAM("group_id_default"), fof_props_default_group_id);
   if (group_id_default < 0)
-    error("FOF:group_id_default must not be negative (got %d).",
+    error("%s:group_id_default must not be negative (got %d).", sec,
           group_id_default);
   props->group_id_default = group_id_default;
 
   /* The group IDs always start at 1. The option to change this was removed but
    * we still accept parameter files that set it to that value. */
-  if (parser_get_opt_param_int(params, "FOF:group_id_offset", 1) != 1)
+  if (parser_get_opt_param_int(params, FOF_PARAM("group_id_offset"), 1) != 1)
     error(
-        "FOF:group_id_offset has been removed. Group IDs always start at 1. "
-        "Please remove the parameter from the parameter file.");
+        "%s:group_id_offset has been removed. Group IDs always start at 1. "
+        "Please remove the parameter from the parameter file.",
+        sec);
 
   /* Read the linking length ratio to the mean inter-particle separation. */
   props->l_x_ratio =
-      parser_get_opt_param_double(params, "FOF:linking_length_ratio", -1.);
+      parser_get_opt_param_double(params, FOF_PARAM("linking_length_ratio"), -1.);
 
   /* Read value of absolute linking length aksed by the user */
-  props->l_x_absolute =
-      parser_get_opt_param_double(params, "FOF:absolute_linking_length", -1.);
+  props->l_x_absolute = parser_get_opt_param_double(
+      params, FOF_PARAM("absolute_linking_length"), -1.);
 
   /* -1 means the parameter was not given. Any value given must be positive. */
   if (props->l_x_absolute != -1. && props->l_x_absolute <= 0.)
-    error("FOF:absolute_linking_length must be positive (got %e).",
+    error("%s:absolute_linking_length must be positive (got %e).", sec,
           props->l_x_absolute);
 
   if (props->l_x_ratio != -1. && props->l_x_ratio <= 0.)
-    error("FOF:linking_length_ratio must be positive (got %e).",
+    error("%s:linking_length_ratio must be positive (got %e).", sec,
           props->l_x_ratio);
 
   if (props->l_x_ratio == -1. && props->l_x_absolute == -1.)
     error(
-        "One of FOF:linking_length_ratio or FOF:absolute_linking_length must "
-        "be specified.");
+        "One of %s:linking_length_ratio or %s:absolute_linking_length must "
+        "be specified.",
+        sec, sec);
 
   if (!stand_alone_fof && props->seed_black_holes_enabled) {
 
-    /* Read the minimal halo mass for black hole seeding */
-    props->seed_halo_mass =
-        parser_get_param_double(params, "FOF:black_hole_seed_halo_mass_Msun");
-
-    /* Convert to internal units */
-    props->seed_halo_mass *= phys_const->const_solar_mass;
+    /* Read the minimal halo (Kiara: galaxy stellar) mass for black hole
+     * seeding, in Msun or as a multiple of the gas particle mass ("<x> mgas";
+     * converted by fof_props_resolve_gas_mass()) */
+    props->seed_halo_mass = parser_get_param_mass(
+        params, FOF_PARAM("black_hole_seed_halo_mass_Msun"),
+        phys_const->const_solar_mass);
   }
 
 #ifdef WITH_FOF_GALAXIES
-  /* Thresholds defining the galaxy (ISM) gas */
-  props->cold_gas_T_threshold = parser_get_opt_param_double(
-      params, "FOF:cold_gas_temperature_threshold", 1.e5);
-  props->cold_gas_n_H_threshold =
-      parser_get_opt_param_double(params, "FOF:cold_gas_n_H_threshold_cgs",
-                                  0.13) /
-      units_cgs_conversion_factor(us, UNIT_CONV_NUMBER_DENSITY);
-  props->galaxy_min_sf_particles =
-      parser_get_opt_param_int(params, "FOF:galaxy_min_sf_particles", 10);
+  if (galaxy_mode) {
+    /* Thresholds defining the galaxy (ISM) gas */
+    props->cold_gas_T_threshold = parser_get_opt_param_double(
+        params, FOF_PARAM("cold_gas_temperature_threshold"), 1.e5);
+    props->cold_gas_n_H_threshold =
+        parser_get_opt_param_double(
+            params, FOF_PARAM("cold_gas_n_H_threshold_cgs"), 0.13) /
+        units_cgs_conversion_factor(us, UNIT_CONV_NUMBER_DENSITY);
+    props->galaxy_min_sf_particles = parser_get_opt_param_int(
+        params, FOF_PARAM("galaxy_min_sf_particles"), 10);
+  }
 #endif
 
   /* Read what particle types we want to run FOF on */
-  parser_get_param_int_array(params, "FOF:linking_types", swift_type_count,
-                             props->fof_linking_types);
+  parser_get_param_int_array(params, FOF_PARAM("linking_types"),
+                             swift_type_count, props->fof_linking_types);
 
   /* Read what particle types we want to attach to FOF groups */
-  parser_get_param_int_array(params, "FOF:attaching_types", swift_type_count,
-                             props->fof_attach_types);
+  parser_get_param_int_array(params, FOF_PARAM("attaching_types"),
+                             swift_type_count, props->fof_attach_types);
 
   /* Check that there is something to do */
   int sum = 0;
   for (int i = 0; i < swift_type_count; ++i)
     if (props->fof_linking_types[i]) sum++;
-  if (sum == 0) error("FOF must run on at least one type of particles!");
+  if (sum == 0) error("%s must run on at least one type of particles!", sec);
 
   for (int i = 0; i < swift_type_count; ++i)
     if (props->fof_linking_types[i] && props->fof_attach_types[i])
-      error("FOF can't use a type (%s) as both linking and attaching type!",
-            part_type_names[i]);
+      error("%s can't use a type (%s) as both linking and attaching type!",
+            sec, part_type_names[i]);
 
   /* The seeding only checks for existing black holes among the members of a
    * group, so the black holes must be part of the groups. */
@@ -240,26 +296,29 @@ void fof_init(struct fof_props *props, struct swift_params *params,
       !props->fof_linking_types[swift_type_black_hole] &&
       !props->fof_attach_types[swift_type_black_hole])
     error(
-        "Seeding black holes with FOF requires the black holes to be a "
+        "Seeding black holes with %s requires the black holes to be a "
         "linking or attaching type. Otherwise, black holes would be seeded "
-        "again in groups that already contain one.");
+        "again in groups that already contain one.",
+        sec);
+
+#undef FOF_PARAM
 
   /* Set the current FOF types */
   fof_set_current_types(props);
 
   /* Report what we do */
   if (engine_rank == 0) {
-    printf("FOF using the following types for linking:");
+    printf("%s using the following types for linking:", sec);
     for (int i = 0; i < swift_type_count; ++i)
       if (props->fof_linking_types[i]) printf("'%s' ", part_type_names[i]);
     printf("\n");
 
-    printf("FOF using the following types for attaching:");
+    printf("%s using the following types for attaching:", sec);
     for (int i = 0; i < swift_type_count; ++i)
       if (props->fof_attach_types[i]) printf("'%s' ", part_type_names[i]);
     printf("\n");
 
-    printf("FOF ignoring the following types:");
+    printf("%s ignoring the following types:", sec);
     for (int i = 0; i < swift_type_count; ++i)
       if (current_fof_ignore_type & (1 << (i + 1)))
         printf("'%s' ", part_type_names[i]);
@@ -274,6 +333,20 @@ void fof_init(struct fof_props *props, struct swift_params *params,
 #else
   if (engine_rank == 0) message("Performing FOF using union by index.");
 #endif
+}
+
+/**
+ * @brief Convert the mass parameters given as multiples of the gas particle
+ * mass ("<x> mgas") to internal units, once the initial conditions are read.
+ *
+ * @param props The #fof_props.
+ * @param m_gas The mean initial gas particle mass (internal units).
+ */
+void fof_props_resolve_gas_mass(struct fof_props *props, const double m_gas) {
+  char name[PARSER_MAX_LINE_SIZE];
+  parser_mass_resolve_double(
+      &props->seed_halo_mass, m_gas,
+      fof_param_name(name, props->section, "black_hole_seed_halo_mass_Msun"));
 }
 
 /**
@@ -412,7 +485,8 @@ void fof_allocate(const struct space *s, struct fof_props *props) {
     error(
         "No dark matter particles to compute the FOF linking length from the "
         "mean inter-particle separation. Please specify "
-        "FOF:absolute_linking_length in the parameter file.");
+        "%s:absolute_linking_length in the parameter file.",
+        props->section);
 
   high_res_DM_mass /= (double)num_high_res_DM;
 
@@ -2340,8 +2414,8 @@ void fof_calc_group_size_mapper(void *map_data, int num_elements,
   /* Retrieve mapped data. */
   struct space *s = (struct space *)extra_data;
   struct gpart *gparts = (struct gpart *)map_data;
-  size_t *restrict group_index = s->e->fof_properties->group_index;
-  size_t *restrict group_size = s->e->fof_properties->group_size;
+  size_t *restrict group_index = s->e->fof_current->group_index;
+  size_t *restrict group_size = s->e->fof_current->group_size;
 
   /* Offset into gparts array. */
   const ptrdiff_t gparts_offset = (ptrdiff_t)(gparts - s->gparts);
@@ -2394,7 +2468,7 @@ void fof_find_foreign_links_mapper(void *map_data, int num_elements,
   const size_t nr_gparts = s->nr_gparts;
   const struct gpart *const gparts = s->gparts;
   const struct engine *e = s->e;
-  struct fof_props *props = e->fof_properties;
+  struct fof_props *props = e->fof_current;
   struct cell_pair_indices *cell_pairs = (struct cell_pair_indices *)map_data;
 
   const double dim[3] = {s->dim[0], s->dim[1], s->dim[2]};
@@ -2569,6 +2643,25 @@ static void fof_set_galaxy_data(const struct space *s, const struct gpart *gp,
   gd->specific_sfr = (stellar_mass > 0.f) ? sfr / stellar_mass : 0.f;
   gd->sfr_radius = sfr_radius;
   gd->centre_distance = centre_distance;
+}
+
+/**
+ * @brief Set the host-halo mass carried by a particle (halo finder).
+ *
+ * @param s The #space.
+ * @param gp The #gpart of the particle.
+ * @param halo_mass The FoF mass of the host halo (0 if not in a halo).
+ */
+static void fof_set_halo_mass(const struct space *s, const struct gpart *gp,
+                              const float halo_mass) {
+
+  if (gp->type == swift_type_gas) {
+    s->parts[-gp->id_or_neg_offset].galaxy_data.halo_mass = halo_mass;
+  } else if (gp->type == swift_type_stars) {
+    s->sparts[-gp->id_or_neg_offset].galaxy_data.halo_mass = halo_mass;
+  } else if (gp->type == swift_type_black_hole) {
+    s->bparts[-gp->id_or_neg_offset].galaxy_data.halo_mass = halo_mass;
+  }
 }
 #endif
 
@@ -2918,22 +3011,25 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
       }
 #endif
 #ifdef WITH_FOF_GALAXIES
-      /* In Kiara, the galaxy SFR (and the densest gas, for BH seeding) come
-       * from the star-forming gas, and the galaxy gas mass from its cold,
-       * dense ISM gas, which need not be forming stars */
-      if (sfr > 0.f) {
+      if (props->galaxy_mode) {
+        /* In Kiara, the galaxy SFR (and the densest gas, for BH seeding) come
+         * from the star-forming gas, and the galaxy gas mass from its cold,
+         * dense ISM gas, which need not be forming stars */
+        if (sfr > 0.f) {
+          max_part_density[index] = fmaxf(rho_com, max_part_density[index]);
+          star_formation_rate[index] += sfr;
+        }
+        if (fof_gas_is_galaxy_gas(props, s->e, &parts[gas_index],
+                                  &xparts[gas_index])) {
+          gas_mass[index] += gparts[i].mass;
+        }
+      } else
+#endif
+      {
         max_part_density[index] = fmaxf(rho_com, max_part_density[index]);
         star_formation_rate[index] += sfr;
-      }
-      if (fof_gas_is_galaxy_gas(props, s->e, &parts[gas_index],
-                                &xparts[gas_index])) {
         gas_mass[index] += gparts[i].mass;
       }
-#else
-      max_part_density[index] = fmaxf(rho_com, max_part_density[index]);
-      star_formation_rate[index] += sfr;
-      gas_mass[index] += gparts[i].mass;
-#endif
     }
 
     /* Add to the stellar mass */
@@ -2975,7 +3071,8 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
 
 #if defined(BLACK_HOLES_OBSIDIAN) && defined(WITH_FOF_GALAXIES)
   /* Uses the BHs' host-galaxy data from the previous call */
-  fof_bh_dynamical_friction(props, s, group_mass, allow_bh_moves);
+  if (props->galaxy_mode)
+    fof_bh_dynamical_friction(props, s, group_mass, allow_bh_moves);
 #else
   (void)allow_bh_moves;
 #endif
@@ -3026,7 +3123,7 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
 #ifdef WITH_FOF_GALAXIES
     /* SFR-weighted moments of the star-forming gas (the half-box shift
      * above is common to the whole group, so it cancels in the variance) */
-    if (gparts[i].type == swift_type_gas) {
+    if (props->galaxy_mode && gparts[i].type == swift_type_gas) {
       const size_t gas_index = -gparts[i].id_or_neg_offset;
       const double sfr =
           star_formation_get_SFR(&parts[gas_index], &xparts[gas_index]);
@@ -3046,7 +3143,7 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
     float group_mass_for_seeding = group_mass[index];
 #ifdef WITH_FOF_GALAXIES
     /* In Kiara this is actually a limit on stellar mass not halo mass */
-    group_mass_for_seeding = stellar_mass[index];
+    if (props->galaxy_mode) group_mass_for_seeding = stellar_mass[index];
 #endif
     if (!has_black_hole[index] && group_mass_for_seeding > seed_halo_mass) {
 
@@ -3062,7 +3159,7 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
         /* Is this the gas paricle which is the densest? */
         if (rho_com == max_part_density[index]
 #ifdef WITH_FOF_GALAXIES
-            && sfr > 0.f
+            && (!props->galaxy_mode || sfr > 0.f)
 #endif
         ) {
 
@@ -3081,8 +3178,9 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
   MPI_Allreduce(MPI_IN_PLACE, id_gas_particle_to_convert, props->num_groups,
                 MPI_LONG_LONG, MPI_MIN, MPI_COMM_WORLD);
 #ifdef WITH_FOF_GALAXIES
-  MPI_Allreduce(MPI_IN_PLACE, sf_moments, n_sf_moments * props->num_groups,
-                MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  if (props->galaxy_mode)
+    MPI_Allreduce(MPI_IN_PLACE, sf_moments, n_sf_moments * props->num_groups,
+                  MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 #endif
 #endif
 
@@ -3092,7 +3190,8 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
   for (size_t i = 0; i < (size_t)props->num_groups; ++i) {
     const double *mom = &sf_moments[i * n_sf_moments];
     sfr_radius[i] = 0.f;
-    if (mom[5] >= props->galaxy_min_sf_particles && mom[0] > 0.) {
+    if (props->galaxy_mode && mom[5] >= props->galaxy_min_sf_particles &&
+        mom[0] > 0.) {
       const double w_inv = 1. / mom[0];
       const double cx = mom[1] * w_inv, cy = mom[2] * w_inv,
                    cz = mom[3] * w_inv;
@@ -3136,8 +3235,12 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
     /* Ignore particles not in groups */
     if (gparts[i].fof_data.group_id == group_id_default) {
 #ifdef WITH_FOF_GALAXIES
-      /* Not in a galaxy: clear any host-galaxy data from earlier calls */
-      fof_set_galaxy_data(s, &gparts[i], 0.f, 0.f, 0.f, 0.f, 0.f);
+      /* Not in a galaxy (halo): clear any host-galaxy (halo) data from
+       * earlier calls */
+      if (props->galaxy_mode)
+        fof_set_galaxy_data(s, &gparts[i], 0.f, 0.f, 0.f, 0.f, 0.f);
+      else
+        fof_set_halo_mass(s, &gparts[i], 0.f);
 #endif
       continue;
     }
@@ -3165,7 +3268,7 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
     float group_mass_for_seeding = group_mass[index];
 #ifdef WITH_FOF_GALAXIES
     /* In Kiara this is actually a limit on stellar mass not halo mass */
-    group_mass_for_seeding = stellar_mass[index];
+    if (props->galaxy_mode) group_mass_for_seeding = stellar_mass[index];
 #endif
     if (!has_black_hole[index] && group_mass_for_seeding > seed_halo_mass) {
 
@@ -3181,9 +3284,12 @@ void fof_calc_group_mass(struct fof_props *props, const struct space *s,
 
 #ifdef WITH_FOF_GALAXIES
     /* Load the host-galaxy data into particles of various types (the sSFR
-     * is zero in a galaxy without stars) */
-    fof_set_galaxy_data(s, &gparts[i], stellar_mass[index], gas_mass[index],
-                        star_formation_rate[index], sfr_radius[index], r);
+     * is zero in a galaxy without stars), or the host-halo mass */
+    if (props->galaxy_mode)
+      fof_set_galaxy_data(s, &gparts[i], stellar_mass[index], gas_mass[index],
+                          star_formation_rate[index], sfr_radius[index], r);
+    else
+      fof_set_halo_mass(s, &gparts[i], (float)group_mass[index]);
 #endif
   }
 
@@ -3288,7 +3394,7 @@ void fof_seed_black_holes(const struct fof_props *props,
     /* Should we seed a BH in this group? */
     float group_mass_for_seeding = group_mass[index];
 #ifdef WITH_FOF_GALAXIES
-    group_mass_for_seeding = stellar_mass[index];
+    if (props->galaxy_mode) group_mass_for_seeding = stellar_mass[index];
 #endif
     if (!has_black_hole[index] && group_mass_for_seeding > seed_halo_mass) {
 
@@ -4198,9 +4304,9 @@ void fof_assign_group_ids(struct fof_props *props, struct space *s) {
    * them or the particles of that group would be treated as not in a group. */
   if (group_id_default >= 1 && group_id_default <= (size_t)num_groups)
     error(
-        "FOF:group_id_default (%zu) collides with the IDs of the %lld groups "
+        "%s:group_id_default (%zu) collides with the IDs of the %lld groups "
         "found. Use 0 or a value larger than the number of groups.",
-        group_id_default, num_groups);
+        props->section, group_id_default, num_groups);
 
   /* Find number of groups on lower numbered MPI ranks */
 #ifdef WITH_MPI

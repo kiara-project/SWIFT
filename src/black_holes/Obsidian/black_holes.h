@@ -1472,7 +1472,10 @@ black_holes_moster13_log_mstar(const double log_Mh, const double z) {
  * Model 2 is a direct power law in M*,
  *   log10 T_vir = logT0 + z_slope log10(1+z) + mstar_slope (log10 M* - 11),
  * fit to the simulated central galaxies; the same M_h >= 6.3e11 Msun floor
- * applies. ObsidianAGN:virial_temperature_max_K caps T_vir in all models.
+ * applies. Model 3 uses the FoF mass of the host halo from the on-the-fly
+ * halo finder (FOF:periodic_calls), falling back to model 0 for BHs not
+ * (yet) in a halo. ObsidianAGN:virial_temperature_max_K caps T_vir in all
+ * models.
  *
  * The M_BH-based estimate tracks the simulated BH-halo relation: BHs that
  * sit above Zhang+23 get a T_vir several times that of their real halo.
@@ -1505,7 +1508,17 @@ black_holes_virial_temperature(const struct black_holes_props *props,
     return T_vir;
   }
 
-  if (props->virial_temperature_model == 1 && mstar_msun > 0.) {
+#ifdef WITH_FOF_GALAXIES
+  /* Model 3: the FoF mass of the host halo, from the halo finder */
+  const double halo_mass_fof =
+      bp->galaxy_data.halo_mass * props->mass_to_solar_mass;
+#else
+  const double halo_mass_fof = 0.;
+#endif
+
+  if (props->virial_temperature_model == 3 && halo_mass_fof > 0.) {
+    halo_mass = halo_mass_fof;
+  } else if (props->virial_temperature_model == 1 && mstar_msun > 0.) {
     /* Bisect the monotonic Moster+13 M*(M_h) for M_h in [1e9, 1e16] Msun */
     const double target = log10(mstar_msun);
     double lo = 9., hi = 16.;
@@ -2724,6 +2737,7 @@ INLINE static void black_holes_create_from_gas(
   bp->galaxy_data.gas_mass = p->galaxy_data.gas_mass;
   bp->galaxy_data.specific_sfr = p->galaxy_data.specific_sfr;
   bp->galaxy_data.sfr_radius = p->galaxy_data.sfr_radius;
+  bp->galaxy_data.halo_mass = p->galaxy_data.halo_mass;
 
   /* Initial seed mass */
   bp->subgrid_mass = props->subgrid_seed_mass;

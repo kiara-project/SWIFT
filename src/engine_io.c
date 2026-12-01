@@ -412,6 +412,9 @@ void engine_dump_snapshot(struct engine *e, const int fof) {
   /* Flag that we dumped a snapshot */
   e->step_props |= engine_step_prop_snapshot;
 
+  /* Release the galaxy IDs kept for this snapshot, if any */
+  engine_fof_snapshot_done(e);
+
   clocks_gettime(&time2);
   if (e->verbose)
     message("writing particle properties took %.3f %s.",
@@ -567,8 +570,7 @@ void engine_io(struct engine *e) {
 
         /* Do we want FoF group IDs in the snapshot? */
         if (with_fof && e->snapshot_invoke_fof) {
-          engine_fof(e, /*dump_results=*/1, /*dump_debug=*/0,
-                     /*seed_black_holes=*/0, /*buffers allocated=*/0);
+          engine_fof_snapshot(e, /*buffers allocated=*/0);
         }
 
         /* Do we want a corresponding VELOCIraptor output? */
@@ -1096,64 +1098,100 @@ void engine_compute_next_stf_time(struct engine *e) {
 }
 
 /**
- * @brief Computes the next time (on the time line) for FoF black holes seeding
+ * @brief Next time (on the integer time-line) of a periodic FoF call.
  *
  * @param e The #engine.
+ * @param a_first Scale-factor of the first call (cosmological runs).
+ * @param time_first Time of the first call (non-cosmological runs).
+ * @param delta Ratio (cosmological) or interval between calls.
+ * @param name The finder's name, for messages.
+ * @return The integer time of the next call, or -1 if there is none.
  */
-void engine_compute_next_fof_time(struct engine *e) {
+static integertime_t engine_next_fof_time(const struct engine *e,
+                                          const double a_first,
+                                          const double time_first,
+                                          const double delta,
+                                          const char *name) {
 
   /* Find upper-bound on last output */
   double time_end;
   if (e->policy & engine_policy_cosmology)
-    time_end = e->cosmology->a_end * e->delta_time_fof;
+    time_end = e->cosmology->a_end * delta;
   else
-    time_end = e->time_end + e->delta_time_fof;
+    time_end = e->time_end + delta;
 
   /* Find next snasphot above current time */
   double time;
   if (e->policy & engine_policy_cosmology)
-    time = e->a_first_fof_call;
+    time = a_first;
   else
-    time = e->time_first_fof_call;
+    time = time_first;
 
+  integertime_t ti_next = -1;
   int found_fof_time = 0;
   while (time < time_end) {
 
     /* Output time on the integer timeline */
     if (e->policy & engine_policy_cosmology)
-      e->ti_next_fof = log(time / e->cosmology->a_begin) / e->time_base;
+      ti_next = log(time / e->cosmology->a_begin) / e->time_base;
     else
-      e->ti_next_fof = (time - e->time_begin) / e->time_base;
+      ti_next = (time - e->time_begin) / e->time_base;
 
     /* Found it? */
-    if (e->ti_next_fof > e->ti_current) {
+    if (ti_next > e->ti_current) {
       found_fof_time = 1;
       break;
     }
 
     if (e->policy & engine_policy_cosmology)
-      time *= e->delta_time_fof;
+      time *= delta;
     else
-      time += e->delta_time_fof;
+      time += delta;
   }
 
   /* Deal with last snapshot */
   if (!found_fof_time) {
-    e->ti_next_fof = -1;
-    if (e->verbose) message("No further FoF time.");
+    ti_next = -1;
+    if (e->verbose) message("No further %s time.", name);
   } else {
 
     /* Be nice, talk... */
     if (e->policy & engine_policy_cosmology) {
       const float next_fof_time =
-          exp(e->ti_next_fof * e->time_base) * e->cosmology->a_begin;
-      if (e->verbose) message("Next FoF time set to a=%e.", next_fof_time);
+          exp(ti_next * e->time_base) * e->cosmology->a_begin;
+      if (e->verbose) message("Next %s time set to a=%e.", name, next_fof_time);
     } else {
-      const float next_fof_time = e->ti_next_fof * e->time_base + e->time_begin;
-      if (e->verbose) message("Next FoF time set to t=%e.", next_fof_time);
+      const float next_fof_time = ti_next * e->time_base + e->time_begin;
+      if (e->verbose) message("Next %s time set to t=%e.", name, next_fof_time);
     }
   }
+  return ti_next;
 }
+
+/**
+ * @brief Computes the next time (on the time line) for the FoF halo finder.
+ *
+ * @param e The #engine.
+ */
+void engine_compute_next_fof_time(struct engine *e) {
+  e->ti_next_fof = engine_next_fof_time(e, e->a_first_fof_call,
+                                        e->time_first_fof_call,
+                                        e->delta_time_fof, "FoF");
+}
+
+#ifdef WITH_FOF_GALAXIES
+/**
+ * @brief Computes the next time (on the time line) for the FoF galaxy
+ * finder.
+ *
+ * @param e The #engine.
+ */
+void engine_compute_next_fof_galaxy_time(struct engine *e) {
+  e->ti_next_fof_galaxy = engine_next_fof_time(
+      e, e->a_first_fof_galaxy_call, e->time_first_fof_galaxy_call,
+      e->delta_time_fof_galaxy, "FoF galaxy");
+}
+#endif
 
 /**
  * @brief Computes the next time (on the time line) for a power-spectrum dump

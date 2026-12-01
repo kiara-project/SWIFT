@@ -19,6 +19,7 @@
  ******************************************************************************/
 
 /* This file's header */
+#include "parser_mass.h"
 #include "feedback.h"
 
 #include "chemistry/KIARA/dust_parameters.h"
@@ -1871,9 +1872,10 @@ void feedback_props_init(struct feedback_props *fp,
   fp->metal_dependent_vwind = parser_get_opt_param_int(
       params, "KIARAFeedback:metal_dependent_vwind", 0);
 
-  fp->minimum_galaxy_stellar_mass = parser_get_param_double(
-      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
-  fp->minimum_galaxy_stellar_mass *= fp->solar_mass_to_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  fp->minimum_galaxy_stellar_mass = parser_get_param_mass(
+      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun",
+      fp->solar_mass_to_mass);
 
   fp->kick_direction_flag = parser_get_opt_param_double(
       params, "KIARAFeedback:kick_direction_flag", 1);
@@ -2116,6 +2118,19 @@ void feedback_clean(struct feedback_props *fp) {}
  * @param feedback the struct
  * @param stream the file stream
  */
+/**
+ * @brief Convert the mass parameters given as multiples of the gas particle
+ * mass ("<x> mgas") to internal units, once the initial conditions are read.
+ *
+ * @param fp The #feedback_props.
+ * @param m_gas The mean initial gas particle mass (internal units).
+ */
+void feedback_props_resolve_gas_mass(struct feedback_props *fp,
+                                     const double m_gas) {
+  parser_mass_resolve(&fp->minimum_galaxy_stellar_mass, m_gas,
+                      "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
+}
+
 void feedback_struct_dump(const struct feedback_props *feedback, FILE *stream) {
   /* To make sure everything is restored correctly, we zero all the pointers to
      tables. If they are not restored correctly, we would crash after restart on

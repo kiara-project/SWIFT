@@ -25,6 +25,7 @@
 
 /* Local includes. */
 #include "chemistry.h"
+#include "parser_mass.h"
 #include "exp10.h"
 #include "hydro_properties.h"
 
@@ -326,7 +327,8 @@ struct black_holes_props {
   /*! Halo virial temperature estimate used for the jet temperature and the
    * ADAF heating cap: 0 = halo mass from M_BH (Zhang+23 fit), 1 = halo mass
    * from the host galaxy stellar mass (inverse Moster+13 SMHM relation),
-   * 2 = direct power law in the host galaxy stellar mass */
+   * 2 = direct power law in the host galaxy stellar mass, 3 = FoF mass of the
+   * host halo (on-the-fly halo finder) */
   int virial_temperature_model;
 
   /*! Model 2: log10 T_vir [K] = logT0 + z_slope log10(1+z)
@@ -1086,9 +1088,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
   /* Conversion factor for internal mass to M_solar */
   bp->mass_to_solar_mass = 1.f / phys_const->const_solar_mass;
 
-  bp->min_gas_mass_for_nibbling = parser_get_param_float(
-      params, "ObsidianAGN:min_gas_mass_for_nibbling_Msun");
-  bp->min_gas_mass_for_nibbling /= bp->mass_to_solar_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  bp->min_gas_mass_for_nibbling = parser_get_param_mass(
+      params, "ObsidianAGN:min_gas_mass_for_nibbling_Msun",
+      phys_const->const_solar_mass);
 
   const double T_K_to_int =
       1. / units_cgs_conversion_factor(us, UNIT_CONV_TEMPERATURE);
@@ -1147,9 +1150,9 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   /* Floor on the galaxy stellar mass (also used for the firehose stream
    * radius of BH-driven winds); compulsory below if needed for suppression */
-  bp->minimum_galaxy_stellar_mass = parser_get_opt_param_float(
-      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun", 0.f);
-  bp->minimum_galaxy_stellar_mass /= bp->mass_to_solar_mass;
+  bp->minimum_galaxy_stellar_mass = parser_get_opt_param_mass(
+      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun", 0.,
+      phys_const->const_solar_mass);
 
   if (bp->suppress_growth == 4 || bp->suppress_growth == 5) {
     /* Mass loading used for the suppression; defaults to the stellar wind
@@ -1166,9 +1169,9 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
         parser_get_param_float(params, "KIARAFeedback:FIRE_eta_lower_slope");
     bp->FIRE_eta_upper_slope =
         parser_get_param_float(params, "KIARAFeedback:FIRE_eta_upper_slope");
-    bp->minimum_galaxy_stellar_mass = parser_get_param_float(
-        params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
-    bp->minimum_galaxy_stellar_mass /= bp->mass_to_solar_mass;
+    bp->minimum_galaxy_stellar_mass = parser_get_param_mass(
+        params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun",
+        phys_const->const_solar_mass);
     bp->wind_eta_suppression_redshift = parser_get_opt_param_float(
         params, "KIARAFeedback:wind_eta_suppression_redshift", 0.f);
   }
@@ -1399,9 +1402,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
     error("jet_launch_dir=%d but must be 0, 1, 2, 3 or 4", bp->jet_launch_dir);
   }
 
-  bp->jet_minimum_reservoir_mass = parser_get_param_float(
-      params, "ObsidianAGN:jet_minimum_reservoir_mass_Msun");
-  bp->jet_minimum_reservoir_mass /= bp->mass_to_solar_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  bp->jet_minimum_reservoir_mass = parser_get_param_mass(
+      params, "ObsidianAGN:jet_minimum_reservoir_mass_Msun",
+      phys_const->const_solar_mass);
 
   bp->lum_thresh_always_jet = parser_get_opt_param_float(
       params, "ObsidianAGN:lum_thresh_always_jet_1e45_erg_s", 0.f);
@@ -1649,9 +1653,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->virial_temperature_model = parser_get_opt_param_int(
       params, "ObsidianAGN:virial_temperature_model", 0);
-  if (bp->virial_temperature_model < 0 || bp->virial_temperature_model > 2)
+  if (bp->virial_temperature_model < 0 || bp->virial_temperature_model > 3)
     error("ObsidianAGN:virial_temperature_model must be 0 (M_BH, Zhang+23), "
-          "1 (host galaxy M*, Moster+13) or 2 (host galaxy M*, power law)");
+          "1 (host galaxy M*, Moster+13), 2 (host galaxy M*, power law) or 3 "
+          "(FoF host halo mass)");
 
   /* Model 2 defaults: fit to the central galaxies of a KIARA s50n512 run
    * (z = 0-3, M* > 10^10.5 Msun, 0.12 dex scatter), with T_vir from their
@@ -1707,9 +1712,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
   bp->bondi_alpha =
       parser_get_opt_param_float(params, "ObsidianAGN:bondi_alpha", 1.f);
 
-  bp->minimum_black_hole_mass_unresolved = parser_get_param_float(
-      params, "ObsidianAGN:minimum_black_hole_mass_unresolved_Msun");
-  bp->minimum_black_hole_mass_unresolved /= bp->mass_to_solar_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  bp->minimum_black_hole_mass_unresolved = parser_get_param_mass(
+      params, "ObsidianAGN:minimum_black_hole_mass_unresolved_Msun",
+      phys_const->const_solar_mass);
 
   bp->minimum_black_hole_mass_v_kick = parser_get_param_float(
       params, "ObsidianAGN:minimum_black_hole_mass_v_kick_Msun");
@@ -2144,6 +2150,25 @@ INLINE static void black_holes_struct_restore(
     const struct black_holes_props *props, FILE *stream) {
   restart_read_blocks((void *)props, sizeof(struct black_holes_props), 1,
                       stream, NULL, "black holes props");
+}
+
+/**
+ * @brief Convert the mass parameters given as multiples of the gas particle
+ * mass ("<x> mgas") to internal units, once the initial conditions are read.
+ *
+ * @param bp The #black_holes_props.
+ * @param m_gas The mean initial gas particle mass (internal units).
+ */
+INLINE static void black_holes_props_resolve_gas_mass(
+    struct black_holes_props *bp, const double m_gas) {
+  parser_mass_resolve(&bp->min_gas_mass_for_nibbling, m_gas,
+                      "ObsidianAGN:min_gas_mass_for_nibbling_Msun");
+  parser_mass_resolve(&bp->jet_minimum_reservoir_mass, m_gas,
+                      "ObsidianAGN:jet_minimum_reservoir_mass_Msun");
+  parser_mass_resolve(&bp->minimum_black_hole_mass_unresolved, m_gas,
+                      "ObsidianAGN:minimum_black_hole_mass_unresolved_Msun");
+  parser_mass_resolve(&bp->minimum_galaxy_stellar_mass, m_gas,
+                      "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
 }
 
 #endif /* SWIFT_OBSIDIAN_BLACK_HOLES_PROPERTIES_H */

@@ -135,6 +135,26 @@ FOF:
   output_list:       ./output_list_fof.txt     # (Optional) File containing the output times (see documentation in "Parameter File" section)
   linking_types:   [0, 1, 0, 0, 0, 0, 0]       # Use DM as the primary FOF linking type
   attaching_types: [1, 0, 0, 0, 1, 1, 0]       # Use gas, stars and black holes as FOF attachable types
+  # (Optional) periodic_calls: run the FoF periodically (scale_factor_first/time_first, delta_time) even without
+  # black hole seeding, e.g. for the host-halo masses carried by the particles in WITH_FOF_GALAXIES builds.
+  periodic_calls:                  0           # (Optional) Defaults to seed_black_holes_enabled (always 1 when seeding).
+
+# Parameters for the FoF galaxy finder (only in builds with WITH_FOF_GALAXIES, e.g. KIARA). It runs in addition to the FOF halo finder above,
+# takes the same parameters as the FOF section (with its own basename, which must differ from FOF:basename, and its own
+# scale_factor_first/time_first/delta_time), and gives the particles their host-galaxy properties. Requires Snapshots:invoke_fof: 1.
+FOFGalaxies:
+  basename:                        fof_output  # Filename for the galaxy catalogues.
+  scale_factor_first:              0.05        # Scale-factor of the first galaxy FoF call.
+  delta_time:                      1.01        # Scale-factor ratio between consecutive galaxy FoF calls.
+  min_group_size:                  8           # The minimum no. of particles required for a galaxy.
+  linking_length_ratio:            0.02        # Linking length in units of the main inter-particle separation.
+  seed_black_holes_enabled:        1           # Seed black holes in galaxies (the mass threshold is then on the galaxy stellar mass).
+  black_hole_seed_halo_mass_Msun:  32 mgas     # Minimal galaxy stellar mass in which to seed a black hole: in solar masses, or '<x> mgas' = x times the mean initial gas particle mass (also accepted by FOF:black_hole_seed_halo_mass_Msun).
+  cold_gas_temperature_threshold:  1.0e5       # (Optional) Galaxy (ISM) gas is colder than this (K).
+  cold_gas_n_H_threshold_cgs:      0.13        # (Optional) Galaxy (ISM) gas is denser than this (H/cm^3).
+  galaxy_min_sf_particles:         10          # (Optional) Minimal number of star-forming particles for a galaxy SFR radius.
+  linking_types:   [1, 0, 0, 0, 1, 1, 0]       # Link gas, stars and black holes
+  attaching_types: [0, 0, 0, 0, 0, 0, 0]       # Nothing to attach
 
 # Parameters for the task scheduling
 Scheduler:

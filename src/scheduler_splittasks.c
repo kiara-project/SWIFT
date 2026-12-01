@@ -894,7 +894,7 @@ static void scheduler_splittask_fof(struct task *t, struct scheduler *s) {
 
       /* The geometry and linking length used by the FOF tasks */
       const struct space *sp = s->space;
-      const double l_x2 = sp->e->fof_properties->l_x2;
+      const double l_x2 = sp->e->fof_current->l_x2;
 
       /* Make a task for each pair of sub-cells in range. Same test as in
        * rec_fof_search_pair() and rec_fof_attach_pair(): only pairs further

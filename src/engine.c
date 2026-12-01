@@ -1930,10 +1930,22 @@ int engine_prepare(struct engine *e) {
     message("Communicating rebuild flag took %.3f %s.",
             clocks_from_ticks(getticks() - tic3), clocks_getunit());
 
-  /* Perform FOF search to seed black holes. Only if there is a rebuild coming
-   * and no repartitioing. */
-  if (e->policy & engine_policy_fof && e->forcerebuild && !e->forcerepart &&
-      e->run_fof && e->fof_properties->seed_black_holes_enabled) {
+  /* Periodic FOF calls (halo finder, and galaxy finder with
+   * WITH_FOF_GALAXIES), e.g. to seed black holes. Only if there is a rebuild
+   * coming and no repartitioing. */
+  const int run_fof_haloes =
+      (e->policy & engine_policy_fof) && e->run_fof &&
+      e->fof_properties->periodic_calls;
+#ifdef WITH_FOF_GALAXIES
+  const int run_fof_galaxies =
+      (e->policy & engine_policy_fof) && e->run_fof_galaxy &&
+      e->fof_galaxy_properties != NULL &&
+      e->fof_galaxy_properties->periodic_calls;
+#else
+  const int run_fof_galaxies = 0;
+#endif
+  if ((run_fof_haloes || run_fof_galaxies) && e->forcerebuild &&
+      !e->forcerepart) {
 
     /* Let's start by drifting everybody to the current time.
      * Do not initialise the particles as we need their drifted
@@ -1951,12 +1963,21 @@ int engine_prepare(struct engine *e) {
     e->forcerebuild = 1;
     e->restarting = restarting;
 
-    engine_fof(e, e->dump_catalogue_when_seeding, /*dump_debug=*/0,
-               /*seed_black_holes=*/1, /*foreign buffers allocated=*/1);
+    if (run_fof_haloes) {
+      engine_fof(e, e->fof_properties, e->dump_catalogue_when_seeding,
+                 /*dump_debug=*/0, /*periodic_call=*/1,
+                 /*foreign buffers allocated=*/1);
+      if (e->dump_catalogue_when_seeding) e->snapshot_output_count++;
+    }
+
+#ifdef WITH_FOF_GALAXIES
+    if (run_fof_galaxies)
+      engine_fof(e, e->fof_galaxy_properties, /*dump_results=*/0,
+                 /*dump_debug=*/0, /*periodic_call=*/1,
+                 /*foreign buffers allocated=*/1);
+#endif
 
     ran_fof_for_seeding = 1;
-
-    if (e->dump_catalogue_when_seeding) e->snapshot_output_count++;
   }
 
   /* Perform particle splitting. Only if there is a rebuild coming and no
@@ -3186,6 +3207,12 @@ int engine_step(struct engine *e) {
       e->run_fof = 1;
       e->forcerebuild = 1;
     }
+#ifdef WITH_FOF_GALAXIES
+    if (e->ti_end_min > e->ti_next_fof_galaxy && e->ti_next_fof_galaxy > 0) {
+      e->run_fof_galaxy = 1;
+      e->forcerebuild = 1;
+    }
+#endif
   }
 
   /* Trigger a rebuild if we reached a gravity mesh step? */
@@ -3966,6 +3993,15 @@ void engine_init(
       parser_get_opt_param_int(params, "Snapshots:invoke_stf", 0);
   e->snapshot_invoke_fof =
       parser_get_opt_param_int(params, "Snapshots:invoke_fof", 0);
+#ifdef WITH_FOF_GALAXIES
+  /* The group IDs are only computed for the snapshots: without the FoF at
+   * the snapshots, their FOFGalaxyIDs and FOFGroupIDs would be stale or
+   * default values */
+  if ((e->policy & engine_policy_fof) && !e->snapshot_invoke_fof)
+    error(
+        "With the FoF galaxy finder, Snapshots:invoke_fof must be 1 (the "
+        "galaxy and halo IDs of the snapshots are computed for them).");
+#endif
   e->snapshot_invoke_ps =
       parser_get_opt_param_int(params, "Snapshots:invoke_ps", 0);
   e->snapshot_use_delta_from_edge =
@@ -4005,6 +4041,13 @@ void engine_init(
   e->ti_next_stats = 0;
   e->ti_next_stf = 0;
   e->ti_next_fof = 0;
+  e->fof_current = NULL;
+#ifdef WITH_FOF_GALAXIES
+  e->ti_next_fof_galaxy = 0;
+  e->run_fof_galaxy = 0;
+  e->fof_galaxy_ids = NULL;
+  e->fof_galaxy_properties = NULL; /* Set by the caller after engine_init() */
+#endif
   e->ti_next_ps = 0;
   e->verbose = verbose;
   e->wallclock_time = 0.f;
@@ -4133,6 +4176,14 @@ void engine_init(
         parser_get_opt_param_double(params, "FOF:scale_factor_first", 0.1);
     e->delta_time_fof =
         parser_get_opt_param_double(params, "FOF:delta_time", -1.);
+#ifdef WITH_FOF_GALAXIES
+    e->time_first_fof_galaxy_call =
+        parser_get_opt_param_double(params, "FOFGalaxies:time_first", 0.);
+    e->a_first_fof_galaxy_call = parser_get_opt_param_double(
+        params, "FOFGalaxies:scale_factor_first", 0.1);
+    e->delta_time_fof_galaxy =
+        parser_get_opt_param_double(params, "FOFGalaxies:delta_time", -1.);
+#endif
   } else {
     if (e->snapshot_invoke_fof)
       error("Error: Must run with --fof if Snapshots::invoke_fof=1\n");
@@ -4504,6 +4555,9 @@ void engine_clean(struct engine *e, const int fof, const int restart) {
 #ifdef WITH_FOF
     free((void *)e->fof_properties);
 #endif
+#ifdef WITH_FOF_GALAXIES
+    free((void *)e->fof_galaxy_properties);
+#endif
     free((void *)e->los_properties);
     free((void *)e->lightcone_array_properties);
     free((void *)e->ics_metadata);
@@ -4570,6 +4624,9 @@ void engine_struct_dump(struct engine *e, FILE *stream) {
   extra_io_struct_dump(e->io_extra_props, stream);
 #ifdef WITH_FOF
   fof_struct_dump(e->fof_properties, stream);
+#endif
+#ifdef WITH_FOF_GALAXIES
+  fof_struct_dump(e->fof_galaxy_properties, stream);
 #endif
   los_struct_dump(e->los_properties, stream);
 #ifdef WITH_LIGHTCONE
@@ -4750,6 +4807,14 @@ void engine_struct_restore(struct engine *e, FILE *stream) {
   fof_struct_restore(fof_props, stream);
   e->fof_properties = fof_props;
 #endif
+#ifdef WITH_FOF_GALAXIES
+  struct fof_props *fof_galaxy_props =
+      (struct fof_props *)malloc(sizeof(struct fof_props));
+  fof_struct_restore(fof_galaxy_props, stream);
+  e->fof_galaxy_properties = fof_galaxy_props;
+  e->fof_galaxy_ids = NULL;
+#endif
+  e->fof_current = NULL;
 
   struct los_props *los_properties =
       (struct los_props *)malloc(sizeof(struct los_props));
