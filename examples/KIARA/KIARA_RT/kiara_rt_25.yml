@@ -309,7 +309,11 @@ ObsidianAGN:
   adaf_wind_dir:                        3             # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards
   adaf_f_quasar_psi:                    -1.
   adaf_maximum_temperature_K:           -1.           # The maximum temperature to heat an individual particle in the ADAF thermal energy dump; If <0, use abs(value) times Tvir (see virial_temperature_model)
-  virial_temperature_model:             1             # T_vir for jet_temperature_K / adaf_maximum_temperature_K < 0: 0 = from MBH (Zhang+23), 1 = from host galaxy M* (inverse Moster+13; overestimates T_vir of massive galaxies), 2 = from host galaxy M* (power law, virial_temperature_logT0/z_slope/mstar_slope, defaults 6.19/1.25/0.70)
+  # T_vir for jet_temperature_K / adaf_maximum_temperature_K < 0: 0 = from MBH (Zhang+23),
+  # 1 = from host galaxy M* (inverse Moster+13; overestimates T_vir of massive galaxies),
+  # 2 = from host galaxy M* (power law: virial_temperature_logT0/z_slope/mstar_slope,
+  # defaults 6.19/1.25/0.70)
+  virial_temperature_model:             1
   virial_temperature_max_K:             0.            # Upper limit on T_vir in all models (0 = none)
   adaf_mass_limit_Msun:                 3.0e7           # Minimum black hole mass (Msun) for the ADAF mode to activate
   adaf_mass_limit_spread_Msun:          7.0e7
