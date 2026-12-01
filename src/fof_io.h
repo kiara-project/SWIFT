@@ -22,6 +22,9 @@
 /* Config parameters. */
 #include <config.h>
 
+#include "engine.h"
+#include "fof.h"
+
 #ifdef WITH_FOF
 
 INLINE static void convert_part_group_id(const struct engine *e,
@@ -49,6 +52,40 @@ INLINE static void convert_bpart_group_id(const struct engine *e,
   ret[0] = bp->gpart->fof_data.group_id;
 }
 
+#ifdef WITH_FOF_GALAXIES
+/**
+ * @brief Galaxy ID of a particle, from the galaxy FoF of this snapshot
+ * (the default group ID if the snapshot did not invoke the FoF).
+ */
+INLINE static long long fof_galaxy_id_of_gpart(const struct engine *e,
+                                               const struct gpart *gp) {
+  if (e->fof_galaxy_ids != NULL && gp != NULL)
+    return e->fof_galaxy_ids[gp - e->s->gparts];
+  return (e->fof_galaxy_properties != NULL)
+             ? (long long)e->fof_galaxy_properties->group_id_default
+             : 0;
+}
+
+INLINE static void convert_part_galaxy_id(const struct engine *e,
+                                          const struct part *p,
+                                          const struct xpart *xp,
+                                          long long *ret) {
+  ret[0] = fof_galaxy_id_of_gpart(e, p->gpart);
+}
+
+INLINE static void convert_spart_galaxy_id(const struct engine *e,
+                                           const struct spart *sp,
+                                           long long *ret) {
+  ret[0] = fof_galaxy_id_of_gpart(e, sp->gpart);
+}
+
+INLINE static void convert_bpart_galaxy_id(const struct engine *e,
+                                           const struct bpart *bp,
+                                           long long *ret) {
+  ret[0] = fof_galaxy_id_of_gpart(e, bp->gpart);
+}
+#endif /* WITH_FOF_GALAXIES */
+
 #endif /* WITH_FOF */
 
 /**
@@ -67,8 +104,17 @@ INLINE static int fof_write_parts(const struct part *parts,
 #ifdef WITH_FOF_GALAXIES
   list[0] = io_make_output_field_convert_part(
       "FOFGalaxyIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, parts, xparts,
-      convert_part_group_id,
+      convert_part_galaxy_id,
       "Friends-Of-Friends ID of the baryonic galaxy the particles belong to");
+  list[3] = io_make_output_field_convert_part(
+      "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, parts, xparts,
+      convert_part_group_id,
+      "Friends-Of-Friends ID of the halo (group) the particles belong to");
+  list[4] = io_make_output_field(
+      "FOFHaloMasses", FLOAT, 1, UNIT_CONV_MASS, 0.f, parts,
+      galaxy_data.halo_mass,
+      "FoF mass of the host halo, at the last halo FoF call (0 if not in a "
+      "halo)");
   list[1] = io_make_output_field(
       "GalaxySFRRadii", FLOAT, 1, UNIT_CONV_LENGTH, 1.f, parts,
       galaxy_data.sfr_radius,
@@ -80,7 +126,7 @@ INLINE static int fof_write_parts(const struct part *parts,
       galaxy_data.centre_distance,
       "Co-moving distance from the host galaxy's centre of mass, at the last "
       "galaxy FoF call");
-  return 3;
+  return 5;
 #elif WITH_FOF
   list[0] = io_make_output_field_convert_part(
       "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, parts, xparts,
@@ -105,18 +151,10 @@ INLINE static int fof_write_gparts(const struct gpart *gparts,
 
 #ifdef WITH_FOF
 
-#ifdef WITH_FOF_GALAXIES
-  list[0] = io_make_output_field(
-      "FOFGalaxyIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, gparts,
-      fof_data.group_id,
-      "Friends-Of-Friends ID of the baryonic galaxy the particles belong to");
-  return 1;
-#elif WITH_FOF
   list[0] = io_make_output_field(
       "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, gparts,
       fof_data.group_id,
       "Friends-Of-Friends ID of the group the particles belong to");
-#endif
 
   return 1;
 #else
@@ -137,19 +175,11 @@ INLINE static int fof_write_sinks(const struct sink *sinks,
 
 #ifdef WITH_FOF
 
-#ifdef WITH_FOF_GALAXIES
-  list[0] = io_make_output_field_convert_sink(
-      "FOFGalaxyIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, sinks,
-      convert_sink_group_id,
-      "Friends-Of-Friends ID of the baryonic galaxy the particles belong to");
-  return 1;
-#elif WITH_FOF
   list[0] = io_make_output_field_convert_sink(
       "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, sinks,
       convert_sink_group_id,
       "Friends-Of-Friends ID of the group the particles belong to");
   return 1;
-#endif
 
 #else
   return 0;
@@ -171,16 +201,25 @@ INLINE static int fof_write_sparts(const struct spart *sparts,
 
 #ifdef WITH_FOF_GALAXIES
   list[0] = io_make_output_field_convert_spart(
-      "FOFGalaxyIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, sparts, 
-      convert_spart_group_id,
+      "FOFGalaxyIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, sparts,
+      convert_spart_galaxy_id,
       "Friends-Of-Friends ID of the baryonic galaxy the particles belong to");
+  list[2] = io_make_output_field_convert_spart(
+      "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, sparts,
+      convert_spart_group_id,
+      "Friends-Of-Friends ID of the halo (group) the particles belong to");
+  list[3] = io_make_output_field(
+      "FOFHaloMasses", FLOAT, 1, UNIT_CONV_MASS, 0.f, sparts,
+      galaxy_data.halo_mass,
+      "FoF mass of the host halo, at the last halo FoF call (0 if not in a "
+      "halo)");
   list[1] = io_make_output_field(
       "GalaxySFRRadii", FLOAT, 1, UNIT_CONV_LENGTH, 1.f, sparts,
       galaxy_data.sfr_radius,
       "Co-moving SFR-weighted rms radius of the star-forming gas of the host "
       "galaxy, at the last galaxy FoF call (0 if too few star-forming "
       "particles)");
-  return 2;
+  return 4;
 #elif WITH_FOF
   list[0] = io_make_output_field_convert_spart(
       "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, sparts,
@@ -209,10 +248,19 @@ INLINE static int fof_write_bparts(const struct bpart *bparts,
 
 #ifdef WITH_FOF_GALAXIES
   list[0] = io_make_output_field_convert_bpart(
-      "FOFGalaxyIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, bparts, 
-      convert_bpart_group_id,
+      "FOFGalaxyIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, bparts,
+      convert_bpart_galaxy_id,
       "Friends-Of-Friends ID of the baryonic galaxy the particles belong to");
-  return 1;
+  list[1] = io_make_output_field_convert_bpart(
+      "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, bparts,
+      convert_bpart_group_id,
+      "Friends-Of-Friends ID of the halo (group) the particles belong to");
+  list[2] = io_make_output_field(
+      "FOFHaloMasses", FLOAT, 1, UNIT_CONV_MASS, 0.f, bparts,
+      galaxy_data.halo_mass,
+      "FoF mass of the host halo, at the last halo FoF call (0 if not in a "
+      "halo)");
+  return 3;
 #elif WITH_FOF
   list[0] = io_make_output_field_convert_bpart(
       "FOFGroupIDs", LONGLONG, 1, UNIT_CONV_NO_UNITS, 0.f, bparts,

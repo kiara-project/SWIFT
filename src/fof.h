@@ -49,6 +49,18 @@ struct fof_props {
   /*! Whether we're doing periodic FoF calls to seed black holes. */
   int seed_black_holes_enabled;
 
+  /*! Whether we're doing periodic FoF calls at all (to seed black holes, or
+   * for the group properties they give the particles). */
+  int periodic_calls;
+
+  /*! Is this the galaxy finder (parameter section FOFGalaxies) rather than
+   * the halo finder (parameter section FOF)? Always 0 without
+   * WITH_FOF_GALAXIES. */
+  int galaxy_mode;
+
+  /*! Parameter section of this finder ("FOF" or "FOFGalaxies") */
+  char section[16];
+
   /* ----------- Parameters of the FOF search ------- */
 
   /*! The linking length in units of the mean DM inter-particle separation. */
@@ -203,7 +215,9 @@ struct cell_pair_indices {
 /* Function prototypes. */
 void fof_init(struct fof_props *props, struct swift_params *params,
               const struct phys_const *phys_const, const struct unit_system *us,
-              const int stand_alone_fof);
+              const int stand_alone_fof, const int galaxy_mode);
+void fof_set_current_types(const struct fof_props *props);
+void fof_props_resolve_gas_mass(struct fof_props *props, const double m_gas);
 void fof_create_mpi_types(void);
 void fof_allocate(const struct space *s, struct fof_props *props);
 void fof_compute_local_sizes(struct fof_props *props, struct space *s);

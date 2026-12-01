@@ -112,6 +112,9 @@ int main(int argc, char *argv[]) {
   struct pressure_floor_props pressure_floor_props;
   struct black_holes_props black_holes_properties;
   struct fof_props fof_properties;
+#ifdef WITH_FOF_GALAXIES
+  struct fof_props fof_galaxy_properties;
+#endif
   struct lightcone_array_props lightcone_array_properties;
   struct part *parts = NULL;
   struct phys_const prog_const;
@@ -1348,10 +1351,31 @@ int main(int argc, char *argv[]) {
 
     /* Initialise the FOF properties */
     bzero(&fof_properties, sizeof(struct fof_props));
+#ifdef WITH_FOF_GALAXIES
+    bzero(&fof_galaxy_properties, sizeof(struct fof_props));
+#endif
 #ifdef WITH_FOF
     if (with_fof) {
-      fof_init(&fof_properties, params, &prog_const, &us, /*stand-alone=*/0);
-      if (fof_properties.seed_black_holes_enabled && !with_black_holes) {
+      fof_init(&fof_properties, params, &prog_const, &us, /*stand-alone=*/0,
+               /*galaxy_mode=*/0);
+#ifdef WITH_FOF_GALAXIES
+      fof_init(&fof_galaxy_properties, params, &prog_const, &us,
+               /*stand-alone=*/0, /*galaxy_mode=*/1);
+      if (strcmp(fof_properties.base_name, fof_galaxy_properties.base_name) ==
+          0) {
+        if (myrank == 0)
+          printf(
+              "Error: FOF:basename and FOFGalaxies:basename must differ (the "
+              "halo and galaxy catalogues would overwrite each other)\n");
+        return 1;
+      }
+#endif
+      if ((fof_properties.seed_black_holes_enabled
+#ifdef WITH_FOF_GALAXIES
+           || fof_galaxy_properties.seed_black_holes_enabled
+#endif
+           ) &&
+          !with_black_holes) {
         if (myrank == 0)
           printf(
               "Error: Cannot perform FOF seeding without black holes being in "
@@ -1529,6 +1553,45 @@ int main(int argc, char *argv[]) {
                with_DM_particles, with_DM_background_particles, with_neutrinos,
                with_zoom_region, talking, dry_run, nr_nodes);
 
+    /* Mass parameters given as multiples of the gas particle mass ("<x> mgas"
+     * in the parameter file) use the mean initial gas particle mass (after
+     * any gas generation; restarts keep the converted values). A dry run
+     * reads no particle data, so there is nothing to convert from. */
+    if (!dry_run) {
+      double m_gas_sum = 0.;
+      long long n_gas = 0;
+      for (size_t k = 0; k < s.nr_parts; ++k) {
+        m_gas_sum += hydro_get_mass(&s.parts[k]);
+        n_gas++;
+      }
+#ifdef WITH_MPI
+      MPI_Allreduce(MPI_IN_PLACE, &m_gas_sum, 1, MPI_DOUBLE, MPI_SUM,
+                    MPI_COMM_WORLD);
+      MPI_Allreduce(MPI_IN_PLACE, &n_gas, 1, MPI_LONG_LONG, MPI_SUM,
+                    MPI_COMM_WORLD);
+#endif
+      const double m_gas = (n_gas > 0) ? m_gas_sum / (double)n_gas : 0.;
+      if (myrank == 0 && n_gas > 0)
+        message("Mean initial gas particle mass: %e Msun (used for 'mgas').",
+                m_gas / prog_const.const_solar_mass);
+#ifdef BLACK_HOLES_OBSIDIAN
+      if (with_black_holes)
+        black_holes_props_resolve_gas_mass(&black_holes_properties, m_gas);
+#endif
+#ifdef FEEDBACK_KIARA
+      if (with_feedback)
+        feedback_props_resolve_gas_mass(&feedback_properties, m_gas);
+#endif
+#ifdef WITH_FOF
+      if (with_fof) {
+        fof_props_resolve_gas_mass(&fof_properties, m_gas);
+#ifdef WITH_FOF_GALAXIES
+        fof_props_resolve_gas_mass(&fof_galaxy_properties, m_gas);
+#endif
+      }
+#endif
+    }
+
     /* Initialise the line of sight properties. */
     if (with_line_of_sight) los_init(s.dim, &los_properties, params);
 
@@ -1704,6 +1767,9 @@ int main(int argc, char *argv[]) {
                 &mesh, &pow_data, &potential, &forcing_terms, &cooling_func,
                 &starform, &chemistry, &extra_io_props, &fof_properties,
                 &los_properties, &lightcone_array_properties, &ics_metadata);
+#ifdef WITH_FOF_GALAXIES
+    e.fof_galaxy_properties = &fof_galaxy_properties;
+#endif
     engine_config(/*restart=*/0, /*fof=*/0, &e, params, nr_nodes, myrank,
                   nr_threads, nr_pool_threads, with_aff, talking, restart_dir,
                   restart_file, &reparttype);
@@ -1800,8 +1866,7 @@ int main(int argc, char *argv[]) {
 
       /* Run FoF first, if we're adding FoF info to the snapshot */
       if (with_fof && e.snapshot_invoke_fof) {
-        engine_fof(&e, /*dump_results=*/1, /*dump_debug=*/0,
-                   /*seed_black_holes=*/0, /*buffers allocated=*/1);
+        engine_fof_snapshot(&e, /*buffers allocated=*/1);
       }
 
       /* If we want power spectra, output them now as well */
@@ -2038,8 +2103,7 @@ int main(int argc, char *argv[]) {
         !e.output_list_snapshots) {
 
       if (with_fof && e.snapshot_invoke_fof) {
-        engine_fof(&e, /*dump_results=*/1, /*dump_debug=*/0,
-                   /*seed_black_holes=*/0, /*buffers allocated=*/1);
+        engine_fof_snapshot(&e, /*buffers allocated=*/1);
       }
 
       if (with_power) {

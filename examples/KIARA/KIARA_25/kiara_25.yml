@@ -8,8 +8,13 @@
 #
 # The EAGLE L0025N0188 ICs (gas particle mass 1.45e7 Msun) are close to the
 # resolution at which KIARA is calibrated (25 Mpc/h with 256^3 particles, or
-# 50 Mpc/h with 512^3), so
-# the subgrid parameters below are used unchanged.
+# 50 Mpc/h with 512^3; gas particle mass 1.82e7 Msun), so the subgrid
+# parameters below are used unchanged. The masses tied to the resolution are
+# given as multiples of the initial gas particle mass ('<x> mgas') and scale
+# with it at any resolution.
+#
+# The FOF section is the halo finder and FOFGalaxies the galaxy finder; both
+# run on the fly, and for each snapshot (Snapshots:invoke_fof).
 
 # Define some meta-data about the simulation
 MetaData:
@@ -39,6 +44,7 @@ TimeIntegration:
 
 # Parameters governing the snapshots
 Snapshots:
+  invoke_fof:                   1                      # Run the FoF halo and galaxy finders for each snapshot (FOFGroupIDs, FOFGalaxyIDs); required with FOFGalaxies
   basename:                     kiara_25               # Common part of the name of output files
   output_list_on:               1
   output_list:                  ./output_list.txt
@@ -96,17 +102,28 @@ BlackHoles:
   h_min:                        0.00125                 # min BH search radius in Mpc
 
 FOF:
-  basename:                        fof_output           # Filename for the FOF outputs.
+  basename:                        fof_halo_output      # Filename for the FOF halo catalogues.
+  min_group_size:                  32                   # The minimum no. of particles required for a halo.
+  linking_types:                   0,1,0,0,0,0,0        # Halo finder: link the dark matter...
+  attaching_types:                 1,0,0,0,1,1,0        # ...and attach gas, stars and black holes to the haloes
+  linking_length_ratio:            0.2                  # Linking length in units of the main inter-particle separation.
+  seed_black_holes_enabled:        0                    # Kiara seeds black holes with the galaxy finder (FOFGalaxies)
+  periodic_calls:                  1                    # Run the halo finder periodically, to give the particles their host-halo mass (FOFHaloMasses; ObsidianAGN:virial_temperature_model 3)
+  scale_factor_first:              0.05                 # Scale-factor of the first periodic halo FoF call.
+  delta_time:                      1.05                 # Scale-factor ratio between consecutive periodic halo FoF calls.
+
+FOFGalaxies:
+  basename:                        fof_output           # Filename for the FoF galaxy catalogues.
   min_group_size:                  8                    # The minimum no. of particles required for a group.
   linking_types:                   1,0,0,0,1,1,0        # flags to indicate which particle types to run FOF on
   attaching_types:                 0,0,0,0,0,0,0        # flags to indicate which non-grouped types to attach
   linking_length_ratio:            0.02                 # Linking length in units of the main inter-particle separation.
   seed_black_holes_enabled:        1                    # Enable seeding of black holes in FoF groups
-  black_hole_seed_halo_mass_Msun:  5.8e8                # Minimal group mass in which to seed a black hole (in solar masses). For Kiara this is actually the stellar mass limit.
+  black_hole_seed_halo_mass_Msun:  32 mgas       # Minimal galaxy stellar mass in which to seed a black hole: Msun, or '<x> mgas' = x times the initial gas particle mass (32 mgas   = 5.8e8 Msun at the 1.82e7 Msun calibration resolution)
   cold_gas_temperature_threshold:  1.0e5                # Cold gas below this temperature in K
   cold_gas_n_H_threshold_cgs:      0.13                 # Cold gas above this density in H/cc
-  scale_factor_first:              0.05                 # Scale-factor of first FoF black hole seeding calls.
-  delta_time:                      1.01                 # Scale-factor ratio between consecutive FoF black hole seeding calls.
+  scale_factor_first:              0.05                 # Scale-factor of the first galaxy FoF call (black hole seeding, host-galaxy properties).
+  delta_time:                      1.01                 # Scale-factor ratio between consecutive galaxy FoF calls.
 
 Scheduler:
   max_top_level_cells:          16
@@ -231,7 +248,7 @@ KIARAFeedback:
   metal_dependent_vwind:                0               # 0=Off, 1=vwind boost, 2=eta boost, 3=both boost
   cold_wind_temperature_K:              8000            #
   hot_wind_temperature_K:               8000            # converted to K from erg/g released by 1 SN per ~100Mo
-  minimum_galaxy_stellar_mass_Msun:     5.8e8           # floor for M* to use in FIRE wind formula
+  minimum_galaxy_stellar_mass_Msun:     32 mgas       # Floor for M* in the FIRE wind formula (Msun, or '<x> mgas'; 5.8e8 Msun at the calibration resolution)
   wind_decouple_time_factor:            0.1            # fraction of Hubble time at launch to decouple (max)
   recouple_ism_density_nH_cgs:          0.1            # ISM threshold density for purposes of recoupling (cgs)
   recouple_density_factor:              0.001            # Factor below recouple_ism_density_cgs at which to recouple
@@ -252,7 +269,7 @@ KIARAFeedback:
 ObsidianAGN:
   subgrid_seed_mass_Msun:               1.0e4           # Black hole subgrid mass at creation time in solar masses.
   environment_temperature_cut_K:        1.0e5           # Above this is considered "hot gas"
-  min_gas_mass_for_nibbling_Msun:       1.e6           # Minimum mass for a gas particle to be nibbled from [M_Sun]. Only used if use_nibbling is 1.
+  min_gas_mass_for_nibbling_Msun:       0.05 mgas     # Minimum mass for a gas particle to be nibbled from (Msun, or '<x> mgas'; 1e6 Msun at the calibration resolution). Only used if use_nibbling is 1.
   bondi_use_all_gas:                    0               # Use all of the gas in the kernel to compute the Bondi rate
   bondi_alpha:                          0.1             # The boost factor for Bondi accretion
   max_eddington_fraction:               10.           # Maximal allowed total accretion rate in units of Eddington rate.
@@ -276,7 +293,7 @@ ObsidianAGN:
   jet_velocity_cold_km_s:               2000.         # speed at f_gas = 1 (0 = off)
   jet_subgrid_velocity_km_s:            100000.          # Subgrid jet velocity in km/s, sets the small-scale mass loading.
   jet_launch_dir:                       4               # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards
-  jet_minimum_reservoir_mass_Msun:      3.6e7           # How much mass must build up in the reservoir before the jet releases energy. Should be ~2 times the particle mass.
+  jet_minimum_reservoir_mass_Msun:      2 mgas        # Mass that must build up in the jet reservoir before the jet releases energy, ~2 particle masses (Msun, or '<x> mgas'; 3.6e7 Msun at the calibration resolution)
   jet_velocity_scaling_with_BH_mass:    0.0             # Scaling of jet_velocity with MBH for MBH>1e9
   lum_thresh_always_jet_1e45_erg_s:     1.0             # If BH accr rate gives a luminosity above this in units of 10^45 erg/s, always launch a jet
   jet_decouple_time_factor:             2.e-4
@@ -300,7 +317,7 @@ ObsidianAGN:
   # T_vir for jet_temperature_K / adaf_maximum_temperature_K < 0: 0 = from MBH (Zhang+23),
   # 1 = from host galaxy M* (inverse Moster+13; overestimates T_vir of massive galaxies),
   # 2 = from host galaxy M* (power law: virial_temperature_logT0/z_slope/mstar_slope,
-  # defaults 6.19/1.25/0.70)
+  # defaults 6.19/1.25/0.70), 3 = FoF host-halo mass (needs FOF:periodic_calls)
   virial_temperature_model:             1
   virial_temperature_max_K:             0.            # Upper limit on T_vir in all models (0 = none)
   adaf_mass_limit_Msun:                 3.0e7           # Minimum black hole mass (Msun) for the ADAF mode to activate
@@ -324,7 +341,7 @@ ObsidianAGN:
   slim_disk_wind_speed_km_s:            -600.           # Wind launch velocity.
   slim_disk_wind_dir:                   1               # 0=random, 1=L_gas, 2=L_BH, 3=outwards
   slim_disk_decouple_time_factor:       0.1 
-  minimum_black_hole_mass_unresolved_Msun: 1.8e7            # BH mass at which unresolved feedback is viable
+  minimum_black_hole_mass_unresolved_Msun: 1 mgas        # BH mass at which unresolved feedback is viable (Msun, or '<x> mgas'; 1.8e7 Msun at the calibration resolution)
   dynamical_friction_model:             1               # Subgrid gas dynamical friction (Dubois+13, DARWIN-1): 0 = off (repositioning only), 1 = friction where kernel non-wind gas nH > df_min_nH_cgs, repositioning below.
   df_min_nH_cgs:                        0.1             # Kernel gas density [cm^-3] below which the BH is repositioned instead of feeling friction.
   df_boost_nH_cgs:                      0.1             # Density [cm^-3] above which the friction is boosted by alpha = (nH / df_boost_nH_cgs)^df_boost_exponent.

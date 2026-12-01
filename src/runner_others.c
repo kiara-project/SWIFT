@@ -1201,9 +1201,9 @@ void runner_do_fof_search_self(struct runner *r, struct cell *c, int timer) {
   const double dim[3] = {s->dim[0], s->dim[1], s->dim[2]};
   const int periodic = s->periodic;
   const struct gpart *const gparts = s->gparts;
-  const double search_r2 = e->fof_properties->l_x2;
+  const double search_r2 = e->fof_current->l_x2;
 
-  rec_fof_search_self(e->fof_properties, dim, search_r2, periodic, gparts, c);
+  rec_fof_search_self(e->fof_current, dim, search_r2, periodic, gparts, c);
 
   if (timer) TIMER_TOC(timer_fof_self);
 
@@ -1236,13 +1236,13 @@ void runner_do_fof_search_pair(struct runner *r, struct cell *ci,
   const double dim[3] = {s->dim[0], s->dim[1], s->dim[2]};
   const int periodic = s->periodic;
   const struct gpart *const gparts = s->gparts;
-  const double search_r2 = e->fof_properties->l_x2;
+  const double search_r2 = e->fof_current->l_x2;
 
 #ifdef SWIFT_DEBUG_CHECKS
   if (ci->nodeID != cj->nodeID) error("Searching foreign cells!");
 #endif
 
-  rec_fof_search_pair(e->fof_properties, dim, search_r2, periodic, gparts, ci,
+  rec_fof_search_pair(e->fof_current, dim, search_r2, periodic, gparts, ci,
                       cj);
 
   if (timer) TIMER_TOC(timer_fof_pair);
@@ -1269,9 +1269,9 @@ void runner_do_fof_attach_self(struct runner *r, struct cell *c, int timer) {
   const double dim[3] = {s->dim[0], s->dim[1], s->dim[2]};
   const int periodic = s->periodic;
   const struct gpart *const gparts = s->gparts;
-  const double attach_r2 = e->fof_properties->l_x2;
+  const double attach_r2 = e->fof_current->l_x2;
 
-  rec_fof_attach_self(e->fof_properties, dim, attach_r2, periodic, gparts,
+  rec_fof_attach_self(e->fof_current, dim, attach_r2, periodic, gparts,
                       s->nr_gparts, c);
 
   if (timer) TIMER_TOC(timer_fof_self);
@@ -1301,9 +1301,9 @@ void runner_do_fof_attach_pair(struct runner *r, struct cell *ci,
   const double dim[3] = {s->dim[0], s->dim[1], s->dim[2]};
   const int periodic = s->periodic;
   const struct gpart *const gparts = s->gparts;
-  const double attach_r2 = e->fof_properties->l_x2;
+  const double attach_r2 = e->fof_current->l_x2;
 
-  rec_fof_attach_pair(e->fof_properties, dim, attach_r2, periodic, gparts,
+  rec_fof_attach_pair(e->fof_current, dim, attach_r2, periodic, gparts,
                       s->nr_gparts, ci, cj, e->nodeID == ci->nodeID,
                       e->nodeID == cj->nodeID);
 

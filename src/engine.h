@@ -412,6 +412,20 @@ struct engine {
   int run_fof;
   int dump_catalogue_when_seeding;
 
+#ifdef WITH_FOF_GALAXIES
+  /* FoF galaxy finder calls (FOFGalaxies; the FOF fields above are for the
+   * halo finder) */
+  double a_first_fof_galaxy_call;
+  double time_first_fof_galaxy_call;
+  double delta_time_fof_galaxy;
+  integertime_t ti_next_fof_galaxy;
+  int run_fof_galaxy;
+
+  /*! Galaxy IDs of the gparts, kept from the galaxy FoF of a snapshot until
+   * the snapshot is written (NULL otherwise) */
+  long long *fof_galaxy_ids;
+#endif
+
   /* power spectrum information */
   double a_first_ps_output;
   double time_first_ps_output;
@@ -575,8 +589,16 @@ struct engine {
   /* Properties used to compute the extra i/o fields */
   struct extra_io_properties *io_extra_props;
 
-  /*! The FOF properties data. */
+  /*! The FOF properties data (halo finder, FOF parameter section). */
   struct fof_props *fof_properties;
+
+#ifdef WITH_FOF_GALAXIES
+  /*! The FoF galaxy finder properties (FOFGalaxies parameter section). */
+  struct fof_props *fof_galaxy_properties;
+#endif
+
+  /*! The FoF finder of the call in progress (for the FoF tasks). */
+  struct fof_props *fof_current;
 
   /* The (parsed) parameter file */
   struct swift_params *parameter_file;
@@ -703,6 +725,9 @@ void engine_barrier(struct engine *e);
 void engine_compute_next_snapshot_time(struct engine *e, const int restart);
 void engine_compute_next_stf_time(struct engine *e);
 void engine_compute_next_fof_time(struct engine *e);
+#ifdef WITH_FOF_GALAXIES
+void engine_compute_next_fof_galaxy_time(struct engine *e);
+#endif
 void engine_compute_next_statistics_time(struct engine *e);
 void engine_compute_next_los_time(struct engine *e);
 void engine_compute_next_ps_time(struct engine *e);
@@ -791,9 +816,11 @@ void engine_unpin(void);
 void engine_clean(struct engine *e, const int fof, const int restart);
 int engine_estimate_nr_tasks(const struct engine *e);
 void engine_print_task_counts(const struct engine *e);
-void engine_fof(struct engine *e, const int dump_results,
-                const int dump_debug_results, const int seed_black_holes,
-                const int foreign_buffers_allocated);
+void engine_fof(struct engine *e, struct fof_props *props,
+                const int dump_results, const int dump_debug_results,
+                const int periodic_call, const int foreign_buffers_allocated);
+void engine_fof_snapshot(struct engine *e, const int foreign_buffers_allocated);
+void engine_fof_snapshot_done(struct engine *e);
 void engine_activate_gpart_comms(struct engine *e);
 void engine_activate_fof_attach_tasks(struct engine *e);
 

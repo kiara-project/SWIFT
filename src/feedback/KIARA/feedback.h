@@ -1067,6 +1067,8 @@ __attribute__((always_inline)) INLINE static void feedback_will_do_feedback(
 
 void feedback_clean(struct feedback_props *fp);
 
+void feedback_props_resolve_gas_mass(struct feedback_props *fp,
+                                     const double m_gas);
 void feedback_struct_dump(const struct feedback_props *feedback, FILE *stream);
 
 void feedback_struct_restore(struct feedback_props *feedback, FILE *stream);
