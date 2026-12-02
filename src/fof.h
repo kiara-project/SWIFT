@@ -64,6 +64,19 @@ struct fof_props {
   /*! The minimum halo mass for black hole seeding. */
   double seed_halo_mass;
 
+#ifdef WITH_FOF_GALAXIES
+  /*! Galaxy (ISM) gas is colder than this temperature (K) */
+  double cold_gas_T_threshold;
+
+  /*! Galaxy (ISM) gas has a physical H number density above this (internal
+   * units) */
+  double cold_gas_n_H_threshold;
+
+  /*! Minimal number of star-forming gas particles for a galaxy to have a
+   * star-forming radius */
+  int galaxy_min_sf_particles;
+#endif
+
   /*! Minimal number of particles in a group */
   size_t min_group_size;
 
@@ -117,6 +130,9 @@ struct fof_props {
 
   /*! SFR of the group a given gpart belongs to. */
   float *group_star_formation_rate;
+
+  /*! Mass of most massive BH */
+  float *group_most_massive_bh_mass;
 
   /*! Does the group have a black hole? */
   char *has_black_hole;

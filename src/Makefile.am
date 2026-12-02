@@ -38,6 +38,9 @@ MPI_FLAGS = -DWITH_MPI $(PARMETIS_INCS) $(METIS_INCS)
 # Build the libswiftsim library and a convenience library just for the gravity tasks
 lib_LTLIBRARIES = libswiftsim.la
 noinst_LTLIBRARIES = libgrav.la
+if HAVEKIARACOOLING
+noinst_LTLIBRARIES += libcrackle.la
+endif
 # Build a MPI-enabled version too?
 if HAVEMPI
 lib_LTLIBRARIES += libswiftsim_mpi.la
@@ -166,6 +169,13 @@ if HAVEGEARRT
 GEAR_RT_SOURCES += rt/GEAR/rt_interaction_cross_sections.c
 endif
 
+# source files for KIARA RT
+KIARA_RT_SOURCES =
+if HAVEKIARART
+KIARA_RT_SOURCES += rt/KIARA/rt_interaction_cross_sections.c
+KIARA_RT_SOURCES += rt/KIARA/rt_thermochemistry.c
+endif
+
 # source files for SPHM1RT cooling
 SPHM1RT_RT_SOURCES =
 if HAVESPHM1RTRT
@@ -173,10 +183,22 @@ SPHM1RT_RT_SOURCES += rt/SPHM1RT/rt_rate_equations.c
 SPHM1RT_RT_SOURCES += rt/SPHM1RT/rt_cooling.c
 endif
 
+# source files for KIARA cooling
+KIARA_COOLING_SOURCES =
+if HAVEKIARACOOLING
+KIARA_COOLING_SOURCES += cooling/KIARA/cooling.c cooling/KIARA/crackle_validate.c
+endif
+
+# source files for KIARA feedback
+KIARA_FEEDBACK_SOURCES =
+if HAVEKIARAFEEDBACK
+KIARA_FEEDBACK_SOURCES += feedback/KIARA/feedback.c
+endif
+
 # source files for Zoom support
 ZOOM_REGION_SOURCES = zoom_region/zoom_init.c zoom_region/zoom_cell.c \
-    zoom_region/zoom_regrid.c zoom_region/zoom_maketasks.c \ 
-    zoom_region/zoom_split.c zoom_region/zoom_proxy.c \ 
+    zoom_region/zoom_regrid.c zoom_region/zoom_maketasks.c \
+    zoom_region/zoom_split.c zoom_region/zoom_proxy.c \
     zoom_region/zoom_partition.c zoom_region/zoom_io.c \
     zoom_region/zoom_scheduler.c
 
@@ -229,6 +251,8 @@ AM_SOURCES += $(AGORA_FEEDBACK_SOURCES)
 AM_SOURCES += $(PS2020_COOLING_SOURCES)
 AM_SOURCES += $(SPHM1RT_RT_SOURCES)
 AM_SOURCES += $(GEAR_RT_SOURCES)
+AM_SOURCES += $(KIARA_RT_SOURCES)
+AM_SOURCES += $(KIARA_COOLING_SOURCES) $(KIARA_FEEDBACK_SOURCES)
 AM_SOURCES += $(ZOOM_REGION_SOURCES)
 AM_SOURCES += swift_lustre_api.c
 
@@ -376,6 +400,32 @@ nobase_noinst_HEADERS += rt/GEAR/rt_struct.h
 nobase_noinst_HEADERS += rt/GEAR/rt_thermochemistry.h
 nobase_noinst_HEADERS += rt/GEAR/rt_thermochemistry_utils.h
 nobase_noinst_HEADERS += rt/GEAR/rt_unphysical.h
+nobase_noinst_HEADERS += rt/KIARA/rt_additions.h
+nobase_noinst_HEADERS += rt/KIARA/rt_blackbody.h
+nobase_noinst_HEADERS += rt/KIARA/rt_debugging.h
+nobase_noinst_HEADERS += rt/KIARA/rt_flux.h
+nobase_noinst_HEADERS += rt/KIARA/rt_getters.h
+nobase_noinst_HEADERS += rt/KIARA/rt_grackle_utils.h
+nobase_noinst_HEADERS += rt/KIARA/rt_gradients.h
+nobase_noinst_HEADERS += rt/KIARA/rt.h
+nobase_noinst_HEADERS += rt/KIARA/rt_iact.h
+nobase_noinst_HEADERS += rt/KIARA/rt_interaction_cross_sections.h
+nobase_noinst_HEADERS += rt/KIARA/rt_interaction_rates.h
+nobase_noinst_HEADERS += rt/KIARA/rt_io.h
+nobase_noinst_HEADERS += rt/KIARA/rt_ionization_equilibrium.h
+nobase_noinst_HEADERS += rt/KIARA/rt_parameters.h
+nobase_noinst_HEADERS += rt/KIARA/rt_properties.h
+nobase_noinst_HEADERS += rt/KIARA/rt_riemann_GLF.h
+nobase_noinst_HEADERS += rt/KIARA/rt_riemann_HLL_eigenvalues.h
+nobase_noinst_HEADERS += rt/KIARA/rt_riemann_HLL.h
+nobase_noinst_HEADERS += rt/KIARA/rt_slope_limiters_cell.h
+nobase_noinst_HEADERS += rt/KIARA/rt_slope_limiters_face.h
+nobase_noinst_HEADERS += rt/KIARA/rt_species.h
+nobase_noinst_HEADERS += rt/KIARA/rt_stellar_emission_model.h
+nobase_noinst_HEADERS += rt/KIARA/rt_struct.h
+nobase_noinst_HEADERS += rt/KIARA/rt_thermochemistry.h
+nobase_noinst_HEADERS += rt/KIARA/rt_thermochemistry_utils.h
+nobase_noinst_HEADERS += rt/KIARA/rt_unphysical.h
 nobase_noinst_HEADERS += rt/SPHM1RT/rt.h
 nobase_noinst_HEADERS += rt/SPHM1RT/rt_getters.h
 nobase_noinst_HEADERS += rt/SPHM1RT/rt_setters.h
@@ -454,6 +504,23 @@ nobase_noinst_HEADERS += cooling/PS2020/cooling.h cooling/PS2020/cooling_struct.
 nobase_noinst_HEADERS += cooling/PS2020/cooling_io.h cooling/PS2020/interpolate.h cooling/PS2020/cooling_rates.h
 nobase_noinst_HEADERS += cooling/PS2020/cooling_tables.h cooling/PS2020/cooling_subgrid.h
 nobase_noinst_HEADERS += cooling/PS2020/cooling_properties.h cooling/PS2020/cooling_debug.h
+nobase_noinst_HEADERS += cooling/KIARA/cooling.h cooling/KIARA/cooling_struct.h
+nobase_noinst_HEADERS += cooling/KIARA/cooling_io.h cooling/KIARA/cooling_properties.h cooling/KIARA/cooling_debug.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle_validate.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/crackle.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/crackle_aux.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/crackle_dust.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/crackle_interpolation.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/crackle_namespace.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/grackle.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/grackle_types.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/grackle_float.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/grackle_chemistry_data.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/grackle_macros.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/grackle_rate_functions.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/index_helper.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/phys_constants.h
+nobase_noinst_HEADERS += cooling/KIARA/crackle/cie_thin_cooling_rate_tables.h
 nobase_noinst_HEADERS += cooling/TREECOOL/cooling.h cooling/TREECOOL/cooling_struct.h
 nobase_noinst_HEADERS += cooling/TREECOOL/cooling_io.h cooling/TREECOOL/cooling_rates.h
 nobase_noinst_HEADERS += cooling/TREECOOL/cooling_tables.h
@@ -496,6 +563,20 @@ nobase_noinst_HEADERS += chemistry/QLA/chemistry_struct.h
 nobase_noinst_HEADERS += chemistry/QLA/chemistry_iact.h
 nobase_noinst_HEADERS += chemistry/QLA/chemistry_debug.h
 nobase_noinst_HEADERS += chemistry/QLA/chemistry_additions.h
+nobase_noinst_HEADERS += chemistry/KIARA/chemistry.h
+nobase_noinst_HEADERS += chemistry/KIARA/chemistry_additions.h
+nobase_noinst_HEADERS += chemistry/KIARA/chemistry_io.h
+nobase_noinst_HEADERS += chemistry/KIARA/chemistry_struct.h
+nobase_noinst_HEADERS += chemistry/KIARA/chemistry_iact.h
+nobase_noinst_HEADERS += chemistry/KIARA/chemistry_debug.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust_grid.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust_parameters.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust_sources.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust_evolution.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust_collisions.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust_coagulation.h
+nobase_noinst_HEADERS += chemistry/KIARA/dust_shattering.h
 nobase_noinst_HEADERS += entropy_floor/none/entropy_floor.h
 nobase_noinst_HEADERS += entropy_floor/EAGLE/entropy_floor.h
 nobase_noinst_HEADERS += entropy_floor/QLA/entropy_floor.h
@@ -529,6 +610,9 @@ nobase_noinst_HEADERS += feedback/GEAR/feedback_common.h feedback/GEAR/stellar_w
 nobase_noinst_HEADERS += feedback/GEAR_thermal/feedback.h feedback/GEAR_thermal/feedback_iact.h
 nobase_noinst_HEADERS += feedback/GEAR_thermal/feedback_properties.h feedback/GEAR_thermal/feedback_struct.h
 nobase_noinst_HEADERS += feedback/GEAR_thermal/feedback_debug.h
+nobase_noinst_HEADERS += feedback/KIARA/feedback.h feedback/KIARA/feedback_struct.h
+nobase_noinst_HEADERS += feedback/KIARA/feedback_properties.h feedback/KIARA/feedback_iact.h
+nobase_noinst_HEADERS += feedback/KIARA/feedback_debug.h
 nobase_noinst_HEADERS += black_holes/Default/black_holes.h black_holes/Default/black_holes_io.h
 nobase_noinst_HEADERS += black_holes/Default/black_holes_part.h black_holes/Default/black_holes_iact.h
 nobase_noinst_HEADERS += black_holes/Default/black_holes_properties.h
@@ -578,18 +662,47 @@ libgrav_mpi_la_SOURCES = runner_doiact_grav.c runner_doiact_long_range_grav.c
 libgrav_mpi_la_CFLAGS = $(AM_CFLAGS) $(MPI_FLAGS) $(GRAVITY_CFLAGS) -DWITH_MPI
 libgrav_mpi_la_LDFLAGS = $(AM_LDFLAGS) $(MPI_LIBS) $(EXTRA_LIBS)
 
+# The built-in crackle library (KIARA cooling), compiled with the flags of the
+# Grackle build it was validated against (gcc -O2, no fast-math, no LTO, no
+# -march), so that it reproduces it bit for bit. Note the target-specific
+# CFLAGS replaces the global CFLAGS for these objects only.
+CRACKLE_DIR = cooling/KIARA/crackle
+libcrackle_la_SOURCES = $(CRACKLE_DIR)/solve_chemistry.c \
+        $(CRACKLE_DIR)/calculate_cooling_time.c \
+        $(CRACKLE_DIR)/calculate_temperature.c \
+        $(CRACKLE_DIR)/calculate_pressure.c \
+        $(CRACKLE_DIR)/calculate_gamma.c \
+        $(CRACKLE_DIR)/initialize_chemistry_data.c \
+        $(CRACKLE_DIR)/initialize_rates.c \
+        $(CRACKLE_DIR)/rate_functions.c \
+        $(CRACKLE_DIR)/initialize_cloudy_data.c \
+        $(CRACKLE_DIR)/initialize_UVbackground_data.c \
+        $(CRACKLE_DIR)/update_UVbackground_rates.c \
+        $(CRACKLE_DIR)/set_default_chemistry_parameters.c \
+        $(CRACKLE_DIR)/grackle_units.c \
+        $(CRACKLE_DIR)/index_helper.c \
+        $(CRACKLE_DIR)/dynamic_api.c
+libcrackle_la_CFLAGS = $(HDF5_CPPFLAGS) -DLINUX -DH5_USE_16_API \
+        -DOMIT_LEGACY_INTERNAL_GRACKLE_FUNC -I$(srcdir)/$(CRACKLE_DIR) \
+        -include $(srcdir)/$(CRACKLE_DIR)/crackle_namespace.h
+CRACKLE_CFLAGS = -O2 -fPIC
+$(libcrackle_la_OBJECTS): CFLAGS = $(CRACKLE_CFLAGS)
+if HAVEKIARACOOLING
+CRACKLE_LIB = libcrackle.la
+endif
+
 # Sources and flags for regular library
 libswiftsim_la_SOURCES = $(AM_SOURCES)
 libswiftsim_la_CFLAGS = $(AM_CFLAGS)
 libswiftsim_la_LDFLAGS = $(AM_LDFLAGS) $(EXTRA_LIBS) -version-info 0:0:0
-libswiftsim_la_LIBADD = $(GRACKLE_LIBS) $(VELOCIRAPTOR_LIBS) libgrav.la
+libswiftsim_la_LIBADD = $(GRACKLE_LIBS) $(VELOCIRAPTOR_LIBS) libgrav.la $(CRACKLE_LIB)
 
 # Sources and flags for MPI library
 libswiftsim_mpi_la_SOURCES = $(AM_SOURCES)
 libswiftsim_mpi_la_CFLAGS = $(AM_CFLAGS) $(MPI_FLAGS)
 libswiftsim_mpi_la_LDFLAGS = $(AM_LDFLAGS) $(MPI_LIBS) $(EXTRA_LIBS) -version-info 0:0:0
 libswiftsim_mpi_la_SHORTNAME = mpi
-libswiftsim_mpi_la_LIBADD = $(GRACKLE_LIBS) $(VELOCIRAPTOR_LIBS) $(MPI_LIBS) libgrav_mpi.la
+libswiftsim_mpi_la_LIBADD = $(GRACKLE_LIBS) $(VELOCIRAPTOR_LIBS) $(MPI_LIBS) libgrav_mpi.la $(CRACKLE_LIB)
 
 # Versioning. If any sources change then update the version_string.h file with
 # the current git revision and package version.
@@ -620,3 +733,5 @@ BUILT_SOURCES = version_string.h
 
 #  And distribute the built files.
 EXTRA_DIST = version_string.h version_string.h.in
+EXTRA_DIST += cooling/KIARA/crackle/crackle_chemistry.c cooling/KIARA/crackle/grackle_chemistry_data_fields.def
+EXTRA_DIST += cooling/KIARA/crackle/README.md cooling/KIARA/crackle/LICENSE.grackle cooling/KIARA/crackle/LICENSE.crackle

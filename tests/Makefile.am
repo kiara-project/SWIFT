@@ -15,7 +15,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 # Add the source directory and the non-standard paths to the included library headers to CFLAGS
-AM_CFLAGS = -I$(top_srcdir)/src $(HDF5_CPPFLAGS) $(GSL_INCS) $(FFTW_INCS) $(NUMA_INCS) $(CHEALPIX_CFLAGS)
+AM_CFLAGS = -I$(top_srcdir)/src $(HDF5_CPPFLAGS) $(GSL_INCS) $(FFTW_INCS) $(NUMA_INCS) $(CHEALPIX_CFLAGS) $(GRACKLE_INCS)
 
 # Libraries every test needs on top of the SWIFT library itself
 COMMON_LIBS = $(HDF5_LDFLAGS) $(HDF5_LIBS) $(FFTW_LIBS) $(NUMA_LIBS) $(TCMALLOC_LIBS) $(JEMALLOC_LIBS) $(TBBMALLOC_LIBS) $(GRACKLE_LIBS) $(GSL_LIBS) $(PROFILER_LIBS) $(CHEALPIX_LIBS)
@@ -43,7 +43,9 @@ TESTS = testGreetings testMaths testReading.sh testKernel testKernelAccuracy \
         testSymmetry testFuseConservation testFusePrepareForce testZoomInit.sh \
         testGetZoomIJKFunc.sh testZoomRegrid.sh testSpaceSplit testZoomVoidTree.sh \
         testZoomGravityDown testZoomMeshGravity testZoomMeshResolutionGuard \
-        testSortShiftBound testCompression
+        testSortShiftBound testCompression \
+        testKIARADustGrid testKIARADustSources testKIARADustEvolution \
+        testKIARADustCooling
 
 # List of test programs to compile
 check_PROGRAMS = testGreetings testReading testTimeIntegration testKernelLongGrav \
@@ -61,7 +63,9 @@ check_PROGRAMS = testGreetings testReading testTimeIntegration testKernelLongGra
 		 testSymmetricMatrix testHydroLinearGradients testFuseConservation \
 		 testFusePrepareForce testZoomInit testGetZoomIJKFunc testZoomRegrid \
 		 testSpaceSplit testZoomVoidTree testZoomGravityDown testSortShiftBound \
-		 testZoomMeshGravity testZoomMeshResolutionGuard testCompression
+		 testZoomMeshGravity testZoomMeshResolutionGuard testCompression \
+		 testKIARADustGrid testKIARADustSources testKIARADustEvolution \
+		 testKIARADustCooling
 
 # Rebuild tests when SWIFT is updated.
 $(check_PROGRAMS): ../src/.libs/libswiftsim.a
@@ -233,8 +237,15 @@ testZoomVoidTree_SOURCES = testZoomVoidTree.c
 
 testZoomGravityDown_SOURCES = testZoomGravityDown.c
 
+# Stand-alone checks of the KIARA size-binned dust headers (6 bins; see
+# testKIARADustGrid.py for other bin numbers)
+testKIARADustGrid_SOURCES = testKIARADustGrid.c
+testKIARADustSources_SOURCES = testKIARADustSources.c
+testKIARADustEvolution_SOURCES = testKIARADustEvolution.c
+testKIARADustCooling_SOURCES = testKIARADustCooling.c
+
 # Files necessary for distribution
-EXTRA_DIST = testReading.sh makeInput.py testActivePair.sh \
+EXTRA_DIST = testKIARADustGrid.py testReading.sh makeInput.py testActivePair.sh \
              test27cells.sh test27cellsPerturbed.sh testParser.sh testPeriodicBC.sh \
              testPeriodicBCPerturbed.sh test125cells.sh test125cellsPerturbed.sh test125cellsInactive.sh testParserInput.yaml \
              difffloat.py tolerance_125_normal.dat tolerance_125_perturbed.dat \

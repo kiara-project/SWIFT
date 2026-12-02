@@ -2126,6 +2126,22 @@ void engine_print_stats(struct engine *e) {
 }
 
 /**
+ * @brief Clear the pending stars-sort requests of a foreign cell.
+ *
+ * Used when the foreign stars_sort tasks are skipped: their requests must not
+ * leak into the next step (a stale cell_flag_do_stars_sub_sort would stop
+ * cell_activate_stars_sorts_up() before it reaches the super-cell).
+ */
+static void engine_clear_foreign_stars_sort_flags(struct cell *c,
+                                                  void *data) {
+  const struct engine *e = (const struct engine *)data;
+  if (c->nodeID == e->nodeID) return;
+  c->stars.do_sort = 0;
+  c->stars.requires_sorts = 0;
+  cell_clear_flag(c, cell_flag_do_stars_sub_sort);
+}
+
+/**
  * @brief Sets all the force, drift and kick tasks to be skipped.
  *
  * @param e The #engine to act on.
@@ -2192,11 +2208,23 @@ void engine_skip_force_and_kick(struct engine *e) {
         t->subtype == task_subtype_rt_gradient ||
         t->subtype == task_subtype_rt_transport)
       t->skip = 1;
+
+    /* The spart recvs (task_subtype_spart_density) are skipped above, so
+     * the foreign sparts are never received in this pass: sorting them would
+     * read whatever is in s->sparts_foreign (uninitialised memory outside
+     * SWIFT_DEBUG_CHECKS builds) and can produce NaN sort keys that crash
+     * runner_do_stars_sort(). Foreign stars are only needed by the feedback
+     * and prep loops, which are skipped too. */
+    if (t->type == task_type_stars_sort && t->ci->nodeID != e->nodeID) {
+      t->skip = 1;
+      t->flags = 0;
+    }
   }
 
   /* Run through the cells and clear some flags. */
   space_map_cells_pre(e->s, 1, cell_clear_drift_flags, NULL);
   space_map_cells_pre(e->s, 1, cell_clear_limiter_flags, NULL);
+  space_map_cells_pre(e->s, 1, engine_clear_foreign_stars_sort_flags, e);
 }
 
 /**
@@ -2453,7 +2481,7 @@ void engine_run_rt_sub_cycles(struct engine *e) {
   /* Collect and print info before it's gone */
   engine_collect_end_of_sub_cycle(e);
 
-  if (e->nodeID == 0) {
+  if (e->nodeID == -1) {
 
     printf(
         " [rt-sc] %-4d %12e %11.6f %11.6f %13e %4d %4d %12lld %12s %12s "
@@ -2538,7 +2566,7 @@ void engine_run_rt_sub_cycles(struct engine *e) {
     /* Keep track how far we have integrated over. */
     rt_integration_end += rt_step_size;
 
-    if (e->nodeID == 0) {
+    if (e->nodeID == -1) {
 
       const double dead_time =
           e->global_deadtime / (e->nr_nodes * e->nr_threads);
@@ -3481,7 +3509,6 @@ int engine_step(struct engine *e) {
     message("The CSDS currently uses %f GB of storage",
             e->collect_group1.csds_file_size_gb);
 #endif
-
   /********************************************************/
   /* OK, we are done with the regular stuff. Time for i/o */
   /********************************************************/
@@ -4708,6 +4735,12 @@ void engine_struct_restore(struct engine *e, FILE *stream) {
   rt_struct_restore(rt_properties, stream, e->physical_constants,
                     e->internal_units, cosmo);
   e->rt_props = rt_properties;
+#ifdef RT_KIARA
+  /* The KIARA-RT crackle instance takes the dust/H2/ISRF parameters of the
+   * cooling (restored above) */
+  if (e->policy & engine_policy_rt)
+    rt_props_sync_crackle_with_cooling(rt_properties, cooling_func);
+#endif
 
   struct black_holes_props *black_holes_properties =
       (struct black_holes_props *)malloc(sizeof(struct black_holes_props));

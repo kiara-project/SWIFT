@@ -115,6 +115,10 @@ void runner_do_stars_ghost(struct runner *r, struct cell *c, const int offset,
   if (c->stars.count == 0) return;
   if (!cell_is_active_stars(c, e)) return;
 
+  /* Set up possible bisection if Newton-Raphson over-iterates */
+  float h_high = stars_h_max;
+  float h_low = stars_h_min;
+
   /* Recurse? */
   if (c->split) {
     for (int k = 0; k < 8; k++) {
@@ -295,6 +299,9 @@ void runner_do_stars_ghost(struct runner *r, struct cell *c, const int offset,
               const double star_age_end_of_step =
                   stars_compute_age(sp, e->cosmology, e->time, with_cosmology);
 
+              /* Nothing is emitted on the final step, see below */
+              if (!(e->ti_current < max_nr_timesteps)) dt_star = 0.;
+
               rt_compute_stellar_emission_rate(sp, e->time,
                                                star_age_end_of_step, dt_star,
                                                rt_props, phys_const, us);
@@ -320,11 +327,21 @@ void runner_do_stars_ghost(struct runner *r, struct cell *c, const int offset,
           if (num_reruns > max_smoothing_iter - 10) {
 
             message(
-                "Smoothing length convergence problem: iter=%d p->id=%lld "
+                "Smoothing length convergence problem stars: iter=%d p->id=%lld "
                 "h_init=%12.8e h_old=%12.8e h_new=%12.8e f=%f f_prime=%f "
                 "n_sum=%12.8e n_target=%12.8e left=%12.8e right=%12.8e",
                 num_reruns, sp->id, h_init, h_old, h_new, f, f_prime, n_sum,
                 n_target, left[i], right[i]);
+
+	    /* Try bisection */
+	    if (n_sum < n_target) {
+	      h_new = 0.5 * (h_old + h_high);
+	      h_low = h_old;
+	    }
+	    if (n_sum > n_target) {
+	      h_new = 0.5 * (h_old + h_low);
+	      h_high = h_old;
+	    }
           }
 
           /* Safety check: truncate to the range [ h_old/2 , 2h_old ]. */
@@ -478,6 +495,16 @@ void runner_do_stars_ghost(struct runner *r, struct cell *c, const int offset,
           const double star_age_end_of_step =
               stars_compute_age(sp, e->cosmology, e->time, with_cosmology);
 
+          /* The radiation emitted over a star's step is injected at the end
+           * of it and transported by the RT sub-cycles of the next step. The
+           * final step has no sub-cycles (engine_run_rt_sub_cycles), so the
+           * emission of the last step would sit untransported next to the
+           * stars in the final snapshot, ~100-1000 times the steady-state
+           * radiation there. Don't emit on the final step: the final
+           * snapshot then holds the radiation as transported after the
+           * previous emission, as every other snapshot does. */
+          if (!(e->ti_current < max_nr_timesteps)) dt_star = 0.;
+
           rt_compute_stellar_emission_rate(sp, e->time, star_age_end_of_step,
                                            dt_star, rt_props, phys_const, us);
         }
@@ -548,7 +575,7 @@ void runner_do_stars_ghost(struct runner *r, struct cell *c, const int offset,
                 sp->density.wcount);
       }
 
-      error("Smoothing length failed to converge on %i particles.", scount);
+      warning("Smoothing length failed to converge on %i particles.", scount);
     }
 
     /* Be clean */
@@ -755,7 +782,7 @@ void runner_do_black_holes_density_ghost(struct runner *r, struct cell *c,
           if (num_reruns > max_smoothing_iter - 10) {
 
             message(
-                "Smoothing length convergence problem: iter=%d p->id=%lld "
+                "Smoothing length convergence problem BH: iter=%d p->id=%lld "
                 "h_init=%12.8e h_old=%12.8e h_new=%12.8e f=%f f_prime=%f "
                 "n_sum=%12.8e n_target=%12.8e left=%12.8e right=%12.8e",
                 num_reruns, bp->id, h_init, h_old, h_new, f, f_prime, n_sum,
@@ -1230,7 +1257,7 @@ void runner_do_ghost(struct runner *r, struct cell *c, const int offset,
           hydro_end_density(p, cosmo);
           adaptive_softening_end_density(p, e->gravity_properties);
           mhd_end_density(p, cosmo);
-          chemistry_end_density(p, chemistry, cosmo);
+          chemistry_end_density(p, xp, chemistry, cosmo);
           star_formation_end_density(p, xp, star_formation, cosmo);
 
           /* Are we using the alternative definition of the
@@ -1283,6 +1310,7 @@ void runner_do_ghost(struct runner *r, struct cell *c, const int offset,
 
             /* Compute variables required for the gradient loop */
             hydro_prepare_gradient(p, xp, cosmo, hydro_props, pressure_floor);
+            rt_update_volume(p);
             mhd_prepare_gradient(p, xp, cosmo, hydro_props);
 
             /* The particle gradient values are now set.  Do _NOT_
@@ -1360,7 +1388,7 @@ void runner_do_ghost(struct runner *r, struct cell *c, const int offset,
           if (num_reruns > max_smoothing_iter - 10) {
 
             message(
-                "Smoothing length convergence problem: iter=%d p->id=%lld "
+                "Smoothing length convergence problem gas: iter=%d p->id=%lld "
                 "h_init=%12.8e h_old=%12.8e h_new=%12.8e f=%f f_prime=%f "
                 "n_sum=%12.8e n_target=%12.8e left=%12.8e right=%12.8e",
                 num_reruns, p->id, h_init, h_old, h_new, f, f_prime, n_sum,
@@ -1477,6 +1505,7 @@ void runner_do_ghost(struct runner *r, struct cell *c, const int offset,
 
         /* Compute variables required for the gradient loop */
         hydro_prepare_gradient(p, xp, cosmo, hydro_props, pressure_floor);
+        rt_update_volume(p);
         mhd_prepare_gradient(p, xp, cosmo, hydro_props);
 
         /* The particle gradient values are now set.  Do _NOT_
@@ -1686,6 +1715,11 @@ void runner_do_rt_ghost1(struct runner *r, struct cell *c, int timer) {
           rt_part_dt(ti_begin, ti_end, e->time_base, with_cosmology, cosmo);
 
       rt_reset_part_each_subcycle(p, cosmo, dt);
+#ifdef RT_KIARA
+      /* The start of the step flux_dt is for (see
+       * rt_part_active_in_exchange()) */
+      p->rt_data.flux_ti_begin = ti_begin;
+#endif
 
       /* Now finish up injection */
       rt_finalise_injection(p, e->rt_props);
@@ -1920,7 +1954,7 @@ void runner_do_sinks_density_ghost(struct runner *r, struct cell *c,
             if (num_reruns > max_smoothing_iter - 10) {
 
               message(
-                  "Smoothing length convergence problem: iter=%d p->id=%lld "
+                  "Smoothing length convergence problem sink: iter=%d p->id=%lld "
                   "h_init=%12.8e h_old=%12.8e h_new=%12.8e f=%f f_prime=%f "
                   "n_sum=%12.8e n_target=%12.8e left=%12.8e right=%12.8e",
                   num_reruns, sp->id, h_init, h_old, h_new, f, f_prime, n_sum,

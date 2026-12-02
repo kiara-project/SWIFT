@@ -1845,7 +1845,7 @@ void io_select_hydro_fields(const struct part *const parts,
   *num_fields +=
       star_formation_write_particles(parts, xparts, list + *num_fields);
   if (with_rt) {
-    *num_fields += rt_write_particles(parts, list + *num_fields);
+    *num_fields += rt_write_particles(parts, xparts, list + *num_fields);
   }
   *num_fields += extra_io_write_particles(parts, xparts, list + *num_fields,
                                           with_cosmology);
@@ -1943,6 +1943,11 @@ void io_select_star_fields(const struct spart *const sparts,
                            struct io_props *const list) {
 
   stars_write_particles(sparts, list, num_fields, with_cosmology);
+#ifdef STARS_KIARA
+  /* KIARA's photometry tables are optional */
+  if (e != NULL)
+    stars_remove_unavailable_fields(e->stars_properties, list, num_fields);
+#endif
   *num_fields +=
       particle_splitting_write_sparticles(sparts, list + *num_fields);
   *num_fields += chemistry_write_sparticles(sparts, list + *num_fields);

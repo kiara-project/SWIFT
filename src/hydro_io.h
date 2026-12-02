@@ -51,6 +51,10 @@
 #include "./hydro/Fuse/hydro_io.h"
 #elif defined(GASOLINE_SPH)
 #include "./hydro/Gasoline/hydro_io.h"
+#elif defined(MAGMA_SPH)
+#include "./hydro/MAGMA/hydro_io.h"
+#elif defined(MAGMA2_SPH)
+#include "./hydro/MAGMA2/hydro_io.h"
 #elif defined(ANARCHY_PU_SPH)
 #include "./hydro/AnarchyPU/hydro_io.h"
 #else

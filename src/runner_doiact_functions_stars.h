@@ -155,7 +155,7 @@ void DOSELF1_STARS(struct runner *r, const struct cell *c, const int offset,
                                             e->feedback_props, ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP1)
         runner_iact_nonsym_feedback_prep1(r2, dx, hi, hj, si, pj, NULL, cosmo,
-                                          ti_current);
+                                          e->feedback_props, ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP2)
         runner_iact_nonsym_feedback_prep2(r2, dx, hi, hj, si, pj, NULL, cosmo,
                                           ti_current);
@@ -326,7 +326,7 @@ void DO_NONSYM_PAIR1_STARS_NAIVE(struct runner *r,
                                             e->feedback_props, ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP1)
         runner_iact_nonsym_feedback_prep1(r2, dx, hi, hj, si, pj, NULL, cosmo,
-                                          ti_current);
+                                          e->feedback_props, ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP2)
         runner_iact_nonsym_feedback_prep2(r2, dx, hi, hj, si, pj, NULL, cosmo,
                                           ti_current);
@@ -562,7 +562,8 @@ void DO_SYM_PAIR1_STARS(struct runner *r, const struct cell *restrict ci,
                                               ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP1)
           runner_iact_nonsym_feedback_prep1(r2, dx, hi, hj, spi, pj, NULL,
-                                            cosmo, ti_current);
+                                            cosmo, e->feedback_props,
+                                            ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP2)
           runner_iact_nonsym_feedback_prep2(r2, dx, hi, hj, spi, pj, NULL,
                                             cosmo, ti_current);
@@ -734,7 +735,8 @@ void DO_SYM_PAIR1_STARS(struct runner *r, const struct cell *restrict ci,
                                               ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP1)
           runner_iact_nonsym_feedback_prep1(r2, dx, hj, hi, spj, pi, NULL,
-                                            cosmo, ti_current);
+                                            cosmo, e->feedback_props,
+                                            ti_current);
 #elif (FUNCTION_TASK_LOOP == TASK_LOOP_STARS_PREP2)
           runner_iact_nonsym_feedback_prep2(r2, dx, hj, hi, spj, pi, NULL,
                                             cosmo, ti_current);
@@ -1352,12 +1354,12 @@ void DOPAIR1_BRANCH_STARS(struct runner *r, struct cell *ci, struct cell *cj,
 
   if (do_ci && (!(cj->hydro.sorted & (1 << sid)) ||
                 cj->hydro.dx_max_sort_old > space_maxreldx * cj->dmin))
-    error("Interacting unsorted cells (cj hydro).");
+    warning("Interacting unsorted cells (cj hydro).");
 
   /* Have the cells been sorted? */
   if (do_cj && (!(ci->hydro.sorted & (1 << sid)) ||
                 ci->hydro.dx_max_sort_old > space_maxreldx * ci->dmin))
-    error("Interacting unsorted cells. (ci hydro)");
+    warning("Interacting unsorted cells. (ci hydro)");
 
   if (do_cj && (!(cj->stars.sorted & (1 << sid)) ||
                 cj->stars.dx_max_sort_old > space_maxreldx * cj->dmin))

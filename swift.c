@@ -214,6 +214,8 @@ int main(int argc, char *argv[]) {
   int with_line_of_sight = 0;
   int with_rt = 0;
   int with_power = 0;
+  int with_kiara = 0;
+  int with_kiarart = 0;
   int with_zoom_region = 0;
   int with_zoom_geometry_dry_run = 0;
   int verbose = 0;
@@ -321,6 +323,18 @@ int main(int argc, char *argv[]) {
           "Run with all the options needed for the AGORA model. This is "
           "equivalent to --hydro --limiter --sync --self-gravity --stars "
           "--star-formation --cooling --feedback.",
+          NULL, 0, 0),
+      OPT_BOOLEAN(
+          0, "kiara", &with_kiara,
+          "Run with all the options needed for the Kiara model. This is "
+          "equivalent to --hydro --limiter --sync --self-gravity --stars "
+          "--star-formation --cooling --feedback --black-holes --fof.",
+          NULL, 0, 0),
+      OPT_BOOLEAN(
+          0, "kiarart", &with_kiarart,
+          "Run with all the options needed for the Kiara-RT model. This is "
+          "equivalent to --hydro --limiter --sync --self-gravity --stars "
+          "--star-formation --feedback --black-holes --fof.",
           NULL, 0, 0),
 
       OPT_GROUP("  Control options:\n"),
@@ -455,6 +469,32 @@ int main(int argc, char *argv[]) {
     with_star_formation = 1;
     with_cooling = 1;
     with_feedback = 1;
+  }
+  if (with_kiara) {
+    with_hydro = 1;
+    with_timestep_limiter = 1;
+    with_timestep_sync = 1;
+    with_self_gravity = 1;
+    with_stars = 1;
+    with_star_formation = 1;
+    with_cooling = 1;
+    // with_hydro_decoupling = 1;
+    with_feedback = 1;
+    with_black_holes = 1;
+    with_fof = 1;
+  }
+  if (with_kiarart) {
+    with_hydro = 1;
+    with_timestep_limiter = 1;
+    with_timestep_sync = 1;
+    with_self_gravity = 1;
+    with_stars = 1;
+    with_star_formation = 1;
+    with_cooling = 1;
+    // with_hydro_decoupling = 1;
+    with_feedback = 1;
+    with_black_holes = 1;
+    with_fof = 1;
   }
   /* --dump-zoom-geometry implies --zoom */
   if (with_zoom_geometry_dry_run) {
@@ -730,9 +770,10 @@ int main(int argc, char *argv[]) {
         "Error: Cannot use radiative transfer without --feedback "
         "(even if configured --with-feedback=none).");
   }
-  if (with_rt && with_cooling) {
-    error("Error: Cannot use radiative transfer and cooling simultaneously.");
-  }
+  // if (with_rt && with_cooling) {
+  //   error("Error: Cannot use radiative transfer and cooling
+  //   simultaneously.");
+  // }
 #endif /* idfef RT_NONE */
 
 #ifdef SINK_NONE
@@ -1195,9 +1236,11 @@ int main(int argc, char *argv[]) {
     }
 
     /* Initialise the hydro properties */
-    if (with_hydro)
+    if (with_hydro) {
       hydro_props_init(&hydro_properties, &prog_const, &us, params);
-    else
+      hydro_props_set_initial_temperature_from_CMB(
+          &hydro_properties, &prog_const, &cosmo, with_cosmology);
+    } else
       bzero(&hydro_properties, sizeof(struct hydro_props));
 
     /* Initialise the equation of state */
@@ -1276,6 +1319,13 @@ int main(int argc, char *argv[]) {
       cooling_init(params, &us, &prog_const, &hydro_properties, &cooling_func);
     }
     if (myrank == 0) cooling_print(&cooling_func);
+
+#ifdef RT_KIARA
+    /* The KIARA-RT crackle instance takes the dust/H2/ISRF parameters of the
+     * cooling, which is only now set up */
+    if (with_rt && (with_cooling || with_temperature))
+      rt_props_sync_crackle_with_cooling(&rt_properties, &cooling_func);
+#endif
 
     /* Initialise the star formation law and its properties */
     bzero(&starform, sizeof(struct star_formation));

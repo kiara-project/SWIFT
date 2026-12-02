@@ -36,6 +36,32 @@ struct fof_gpart_data {
   size_t group_size;
 };
 
+#ifdef WITH_FOF_GALAXIES
+/**
+ * @brief Particle-carried fields for the FoF galaxies scheme (e.g. KIARA).
+ */
+struct fof_galaxy_data {
+
+  /*! Host galaxy stellar mass */
+  float stellar_mass;
+
+  /*! Host galaxy gas mass */
+  float gas_mass;
+
+  /*! Host galaxy specific star formation rate = SFR/M* */
+  float specific_sfr;
+
+  /*! Host galaxy SFR-weighted rms radius of its star-forming gas about its
+   * SFR-weighted centre (comoving; 0 if too few star-forming particles) */
+  float sfr_radius;
+
+  /*! Distance from the host galaxy's centre of mass (comoving), at the last
+   * galaxy FoF call */
+  float centre_distance;
+};
+
+#endif
+
 #else
 
 /**
