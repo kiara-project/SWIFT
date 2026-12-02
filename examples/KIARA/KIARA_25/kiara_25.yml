@@ -254,6 +254,7 @@ KIARAFeedback:
   recouple_density_factor:              0.001            # Factor below recouple_ism_density_cgs at which to recouple
   recouple_escape_kernels:              3.               # recouple a non-jet wind still/again in ISM-density ambient gas after this many launch kernel-crossing times (0 = off)
   recouple_escape_length:               1                # escape length: 0 = launch kernel, 1 = initial firehose stream radius
+  recouple_escape_nH_cgs:               0.1              # escape-time recoupling only where ambient nH > this (default recouple_ism_density_nH_cgs; 0 = anywhere)
   SNII_energy_multiplier:               1.0
   wind_energy_from_chem5:               1               # wind energy budget = chem5 SNII (incl. HN) + SNIa energy (not also thermal while launching), no metallicity boost; 0 = 1e51 erg per SN x metal_dependent_vwind boost
   vwind_sigma_sfr_slope:                0.0              # v_w *= (Sigma_SFR/pivot)^slope (0 = off)

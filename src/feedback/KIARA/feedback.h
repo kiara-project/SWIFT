@@ -172,11 +172,12 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
                     fb_props->rho_to_n_cgs
               : rho_nH_cgs;
 
-      /* (4) Escape time: a non-jet wind still, or again, in ISM-density
-       * ambient gas after recouple_escape_kernels escape crossing times
-       * (over the launch kernel or the initial stream radius, see
-       * recouple_escape_length) either never left the ISM (e.g. slow BH winds) or has fallen
-       * back (a fountain), so it is no longer an outflow */
+      /* (4) Escape time: a non-jet wind still, or again, in ambient gas
+       * above recouple_escape_nH_cgs (by default ISM density; 0 = anywhere)
+       * after recouple_escape_kernels escape crossing times (over the launch
+       * kernel or the initial stream radius, see recouple_escape_length)
+       * either never left the galaxy (e.g. slow BH winds) or has stalled or
+       * fallen back (a fountain), so it is no longer an outflow */
       const int escape_recouple =
           (fb_props->recouple_escape_kernels > 0.f &&
            p->feedback_data.escape_crossing_time > 0.f &&
@@ -184,7 +185,8 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
            p->feedback_data.decoupled_time >
                fb_props->recouple_escape_kernels *
                    p->feedback_data.escape_crossing_time &&
-           rho_amb_nH_cgs > fb_props->recouple_ism_density_nH_cgs);
+           (fb_props->recouple_escape_nH_cgs <= 0.f ||
+            rho_amb_nH_cgs > fb_props->recouple_escape_nH_cgs));
 
       int timer_recouple = (p->feedback_data.decoupling_delay_time <= dt_part);
       if (timer_recouple && p->feedback_data.jet_decoupled) {
