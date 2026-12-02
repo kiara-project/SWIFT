@@ -369,6 +369,11 @@ struct black_holes_props {
    */
   float adaf_kick_factor;
 
+  /*! ADAF (whole-kernel mode): 0 = kick ISM gas, heat the rest; 1 = kick all
+   * eligible gas (decoupled winds are never eligible), and heat each kicked
+   * particle with the energy left above the kick speed cap */
+  int adaf_kick_all_gas;
+
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
    * share is always a MAD) */
@@ -1548,6 +1553,9 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
   if (bp->adaf_kick_factor < 0.f || bp->adaf_kick_factor > 1.f) {
     error("adaf_kick_factor must be >= 0 and <= 1.");
   }
+
+  bp->adaf_kick_all_gas =
+      parser_get_opt_param_int(params, "ObsidianAGN:adaf_kick_all_gas", 0);
 
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);
