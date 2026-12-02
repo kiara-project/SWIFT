@@ -1916,6 +1916,11 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:recouple_escape_kernels", 0.);
   if (fp->recouple_escape_kernels < 0.f)
     error("KIARAFeedback:recouple_escape_kernels must be >= 0 (0 = off)");
+  fp->recouple_escape_nH_cgs = parser_get_opt_param_double(
+      params, "KIARAFeedback:recouple_escape_nH_cgs",
+      fp->recouple_ism_density_nH_cgs);
+  if (fp->recouple_escape_nH_cgs < 0.f)
+    error("KIARAFeedback:recouple_escape_nH_cgs must be >= 0 (0 = anywhere)");
   fp->recouple_escape_length = parser_get_opt_param_int(
       params, "KIARAFeedback:recouple_escape_length", 0);
   if (fp->recouple_escape_length != 0 && fp->recouple_escape_length != 1)

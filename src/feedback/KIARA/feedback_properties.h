@@ -300,6 +300,12 @@ struct feedback_props {
    * failed to escape (or has fallen back) and recouples; 0 = off */
   float recouple_escape_kernels;
 
+  /*! The escape-time recoupling applies only where the ambient density is
+   * above this n_H (cgs); 0 = everywhere (any wind that has not left after
+   * recouple_escape_kernels crossing times recouples). Default:
+   * recouple_ism_density_nH_cgs */
+  float recouple_escape_nH_cgs;
+
   /*! Length for the escape crossing time: 0 = launch kernel (kernel_gamma h),
    * 1 = initial firehose stream radius (scales with the galaxy size) */
   int recouple_escape_length;
