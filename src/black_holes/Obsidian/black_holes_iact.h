@@ -1225,7 +1225,7 @@ runner_iact_nonsym_bh_gas_feedback(
 
 #if COOLING_GRACKLE_MODE >= 2
       /* subgrid_temp == 0 flags gas that is not in the subgrid ISM */
-      if (pj->cooling_data.subgrid_temp > 0.f) {
+      if (bh_props->adaf_kick_all_gas || pj->cooling_data.subgrid_temp > 0.f) {
 #else
       const double n_H_cgs =
           hydro_get_physical_density(pj, cosmo) * bh_props->rho_to_n_cgs;
@@ -1237,7 +1237,8 @@ runner_iact_nonsym_bh_gas_feedback(
 
       /* Check whether we are close to the entropy floor or SF/ing. If we are,
        * we classify the gas as cold regardless of temperature. */
-      if ((n_H_cgs > bh_props->adaf_heating_n_H_threshold_cgs &&
+      if (bh_props->adaf_kick_all_gas ||
+          (n_H_cgs > bh_props->adaf_heating_n_H_threshold_cgs &&
            (T_gas_cgs < bh_props->adaf_heating_T_threshold_cgs ||
             T_gas_cgs < T_EoS_cgs * bh_props->fixed_T_above_EoS_factor)) ||
           pj->sf_data.SFR > 0.f) {
@@ -1256,8 +1257,11 @@ runner_iact_nonsym_bh_gas_feedback(
                 fmin(sqrt(2. * E_inject / mj), fabs(bh_props->adaf_wind_speed));
           }
 
-          /* No energy left to heat */
-          E_heat = 0.f;
+          /* Energy left above the kick speed cap: heats the particle with
+           * adaf_kick_all_gas, otherwise it is not used */
+          E_heat = bh_props->adaf_kick_all_gas
+                       ? fmax(E_inject - 0.5 * mj * v_kick * v_kick, 0.)
+                       : 0.;
 
           /* Later will apply velocity as if it was flagged to swallow */
           adaf_kick_flag = 1;
