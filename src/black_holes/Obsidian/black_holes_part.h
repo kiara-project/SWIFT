@@ -209,7 +209,10 @@ struct bpart {
    * as heat, discarded above the kick speed cap, discarded above the heating
    * temperature cap; jet energy; gas mass kicked and heated by the ADAF mode.
    * The ADAF split is evaluated in the swallow loop with the feedback loop's
-   * rules, so it ignores ADAF energy assigned to jet particles. */
+   * rules. The swallow loop runs before this step's ADAF energy is computed,
+   * so it uses the previous step's energy (fb_adaf_E_step), and E_avail
+   * counts the same energies. Energy on jet particles is not given (as in
+   * the feedback loop), so it shows up only in E_avail. */
   double fb_adaf_E_avail;
   double fb_adaf_E_kick;
   double fb_adaf_E_heat;
@@ -218,6 +221,10 @@ struct bpart {
   double fb_jet_E;
   double fb_adaf_M_kick;
   double fb_adaf_M_heat;
+
+  /*! ADAF energy of the last step (whole-kernel mode), used by the accounting
+   * in the next swallow loop */
+  double fb_adaf_E_step;
 
   /*! sum(mi * wi) weights for adaf heating */
   float adaf_wt_sum;
