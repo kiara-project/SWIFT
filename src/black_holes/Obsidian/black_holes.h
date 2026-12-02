@@ -763,6 +763,25 @@ __attribute__((always_inline)) INLINE static float black_holes_compute_timestep(
  * @param bp The particle to act upon
  * @param props The properties of the black holes model.
  */
+/**
+ * @brief Zero the cumulative feedback energy accounting of a BH.
+ *
+ * @param bp The black hole particle.
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_reset_feedback_accounting(struct bpart *bp) {
+  bp->fb_eligible_mass = 0.f;
+  bp->fb_eligible_wt_sum = 0.f;
+  bp->fb_adaf_E_avail = 0.;
+  bp->fb_adaf_E_kick = 0.;
+  bp->fb_adaf_E_heat = 0.;
+  bp->fb_adaf_E_lost_vcap = 0.;
+  bp->fb_adaf_E_lost_Tcap = 0.;
+  bp->fb_jet_E = 0.;
+  bp->fb_adaf_M_kick = 0.;
+  bp->fb_adaf_M_heat = 0.;
+}
+
 __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
     struct bpart *bp, const struct black_holes_props *props) {
 
@@ -844,6 +863,7 @@ __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
   bp->jet_mass_kicked_this_step = 0.f;
   bp->adaf_energy_to_dump = 0.f;
   bp->adaf_energy_used_this_step = 0.f;
+  black_holes_reset_feedback_accounting(bp);
 
   /* Spin tracking (NLT): ICs without spins get the seed spin, and those
    * without a spin direction get a random one, as for newly seeded BHs */
@@ -929,6 +949,8 @@ __attribute__((always_inline)) INLINE static void black_holes_init_bpart(
   bp->mass_at_start_of_step = bp->mass; /* bp->mass may grow in nibbling mode */
   bp->m_dot_inflow = 0.f;               /* reset accretion rate */
   bp->kernel_wt_sum = 0.f;
+  bp->fb_eligible_mass = 0.f;
+  bp->fb_eligible_wt_sum = 0.f;
 
   /* update the reservoir */
   bp->jet_mass_reservoir -= bp->jet_mass_kicked_this_step;
@@ -1369,6 +1391,16 @@ __attribute__((always_inline)) INLINE static void black_holes_swallow_bpart(
   bpi->accretion_disk_bondi_mass += bpj->accretion_disk_bondi_mass;
   bpi->unresolved_mass_reservoir += bpj->unresolved_mass_reservoir;
   bpi->adaf_energy_to_dump += bpj->adaf_energy_to_dump;
+
+  /* Feedback energy accounting (diagnostics) */
+  bpi->fb_adaf_E_avail += bpj->fb_adaf_E_avail;
+  bpi->fb_adaf_E_kick += bpj->fb_adaf_E_kick;
+  bpi->fb_adaf_E_heat += bpj->fb_adaf_E_heat;
+  bpi->fb_adaf_E_lost_vcap += bpj->fb_adaf_E_lost_vcap;
+  bpi->fb_adaf_E_lost_Tcap += bpj->fb_adaf_E_lost_Tcap;
+  bpi->fb_jet_E += bpj->fb_jet_E;
+  bpi->fb_adaf_M_kick += bpj->fb_adaf_M_kick;
+  bpi->fb_adaf_M_heat += bpj->fb_adaf_M_heat;
 
   /* Total mass ever accreted, as in EAGLE */
   bpi->total_accreted_mass += bpj->total_accreted_mass;
@@ -2116,6 +2148,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->adaf_energy_to_dump =
           adaf_ramp * get_black_hole_coupling(bp, props, cosmo, phys_const) *
           props->adaf_disk_efficiency * bp->accretion_rate * c * c * dt;
+      bp->fb_adaf_E_avail += bp->adaf_energy_to_dump;
     } else {
       const float adaf_v2 = bp->v_kick * bp->v_kick;
       const float mass_this_step =
@@ -2170,6 +2203,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
        * speed is scaled by sqrt(jet_ramp) */
       bp->jet_power = 0.5 * bp->jet_mass_loading * bp->accretion_rate *
                       jet_velocity * jet_velocity * jet_ramp;
+      bp->fb_jet_E += bp->jet_power * dt;
     }
   }
 
@@ -2252,6 +2286,12 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
 #ifdef OBSIDIAN_BH_DETAILS
   const float galaxy_sfr_details =
       bp->galaxy_data.stellar_mass * bp->galaxy_data.specific_sfr;
+  /* Energy, internal units to erg */
+  const double E_cgs = props->conv_factor_mass_to_cgs *
+                       (props->conv_factor_length_to_cgs /
+                        props->conv_factor_time_to_cgs) *
+                       (props->conv_factor_length_to_cgs /
+                        props->conv_factor_time_to_cgs);
   printf(
       "BH_DETAILS "
       "z=%2.12f bid=%lld galM*=%g galSFR=%g"
@@ -2264,7 +2304,9 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       " Lgasx=%g Lgasy=%g Lgasz=%g  Lbhx=%g Lbhy=%g Lbhz=%g"
       " Lrad=%g state=%d facc=%g radeff=%g"
       " fedd=%g madaf=%g tdyn=%g fsupp=%g vkick=%g spin=%g jeteff=%g"
-      " fbondi=%g\n",
+      " fbondi=%g"
+      " felig=%g EadafAvail=%g EadafKick=%g EadafHeat=%g EadafLostV=%g"
+      " EadafLostT=%g Ejet=%g MadafKick=%g MadafHeat=%g\n",
       cosmo->z, bp->id, galaxy_mstar * props->mass_to_solar_mass,
       galaxy_sfr_details * props->mass_to_solar_mass / props->time_to_yr,
       bp->mass * props->mass_to_solar_mass,
@@ -2303,7 +2345,13 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->eddington_fraction, my_adaf_mass_limit * props->mass_to_solar_mass,
       1.f / tdyn_inv * 1.e-6 * props->time_to_yr, f_suppress,
       bp->v_kick / props->kms_to_internal, bp->spin,
-      get_black_hole_jet_efficiency(bp, props), bp->bondi_fraction);
+      get_black_hole_jet_efficiency(bp, props), bp->bondi_fraction,
+      (bp->ngb_mass > 0.f) ? bp->fb_eligible_mass / bp->ngb_mass : 0.f,
+      bp->fb_adaf_E_avail * E_cgs, bp->fb_adaf_E_kick * E_cgs,
+      bp->fb_adaf_E_heat * E_cgs, bp->fb_adaf_E_lost_vcap * E_cgs,
+      bp->fb_adaf_E_lost_Tcap * E_cgs, bp->fb_jet_E * E_cgs,
+      bp->fb_adaf_M_kick * props->mass_to_solar_mass,
+      bp->fb_adaf_M_heat * props->mass_to_solar_mass);
 #endif
 
 #ifdef RT_KIARA
@@ -2772,6 +2820,7 @@ INLINE static void black_holes_create_from_gas(
   bp->number_of_gas_swallows = 0;
   bp->number_of_direct_gas_swallows = 0;
   bp->number_of_time_steps = 0;
+  black_holes_reset_feedback_accounting(bp);
 
   /* Seed spin (NLT) with a random direction */
   bp->spin = props->seed_spin;

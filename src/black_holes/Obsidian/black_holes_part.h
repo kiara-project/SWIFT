@@ -199,6 +199,26 @@ struct bpart {
   /*! sum(mi * wi) weights for accretion/feedback */
   float kernel_wt_sum;
 
+  /*! Feedback energy accounting (diagnostics, BH_DETAILS). Per step: mass
+   * and sum(mi * wi) of the kernel gas eligible for feedback */
+  float fb_eligible_mass;
+  float fb_eligible_wt_sum;
+
+  /*! Cumulative since formation (summed in mergers), physical internal
+   * units: ADAF energy available (whole-kernel mode), given as kicks, given
+   * as heat, discarded above the kick speed cap, discarded above the heating
+   * temperature cap; jet energy; gas mass kicked and heated by the ADAF mode.
+   * The ADAF split is evaluated in the swallow loop with the feedback loop's
+   * rules, so it ignores ADAF energy assigned to jet particles. */
+  double fb_adaf_E_avail;
+  double fb_adaf_E_kick;
+  double fb_adaf_E_heat;
+  double fb_adaf_E_lost_vcap;
+  double fb_adaf_E_lost_Tcap;
+  double fb_jet_E;
+  double fb_adaf_M_kick;
+  double fb_adaf_M_heat;
+
   /*! sum(mi * wi) weights for adaf heating */
   float adaf_wt_sum;
 

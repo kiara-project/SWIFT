@@ -323,6 +323,15 @@ runner_iact_nonsym_bh_gas_density(
   /* weighting for feedback */
   bi->kernel_wt_sum += mj * wi;
 
+  /* Gas eligible for feedback, as in black_hole_gas_is_eligible()
+   * (diagnostics) */
+  if (!pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
+      bi->galaxy_data.stellar_mass > 0.f &&
+      bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass) {
+    bi->fb_eligible_mass += mj;
+    bi->fb_eligible_wt_sum += mj * wi;
+  }
+
   /* Neighbour's (drifted) velocity in the frame of the black hole
    * (we don't include a Hubble term since we are interested in the
    * velocity contribution at the location of the black hole) */
@@ -584,6 +593,101 @@ runner_iact_nonsym_bh_gas_repos(
 }
 
 /**
+ * @brief Feedback energy accounting of the whole-kernel ADAF mode
+ * (diagnostics only, no effect on the gas).
+ *
+ * Splits this particle's share of the ADAF energy into kick, heat and the
+ * parts discarded above the kick speed cap and the heating temperature cap,
+ * with the rules of runner_iact_nonsym_bh_gas_feedback(). Called from the
+ * swallow loop, where the BH can be updated; the share is normalised with
+ * the eligible gas of the density loop.
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param xpj The extended data of the gas particle.
+ * @param mj The mass of the gas particle after nibbling.
+ * @param wi The kernel weight.
+ * @param cosmo The cosmological model.
+ * @param bh_props The properties of the BH scheme.
+ * @param floor_props The properties of the entropy floor.
+ * @param ti_current Current integer time value (for random numbers).
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_account_adaf_feedback(
+    struct bpart *bi, const struct part *pj, const struct xpart *xpj,
+    const float mj, const float wi, const struct cosmology *cosmo,
+    const struct black_holes_props *bh_props,
+    const struct entropy_floor_properties *floor_props,
+    const integertime_t ti_current) {
+
+  if (bi->fb_eligible_wt_sum <= 0.f || bi->adaf_energy_to_dump <= 0.f) return;
+  const double E = (double)bi->adaf_energy_to_dump * mj * wi /
+                   bi->fb_eligible_wt_sum;
+  if (E <= 0.) return;
+
+  const double u_init = hydro_get_physical_internal_energy(pj, xpj, cosmo);
+
+#if COOLING_GRACKLE_MODE >= 2
+  const int is_ism = (pj->cooling_data.subgrid_temp > 0.f);
+#else
+  const double n_H_cgs =
+      hydro_get_physical_density(pj, cosmo) * bh_props->rho_to_n_cgs;
+  const double T_gas_cgs =
+      u_init / (bh_props->temp_to_u_factor * bh_props->T_K_to_int);
+  const double T_EoS_cgs =
+      entropy_floor_temperature(pj, cosmo, floor_props) / bh_props->T_K_to_int;
+  const int is_ism =
+      (n_H_cgs > bh_props->adaf_heating_n_H_threshold_cgs &&
+       (T_gas_cgs < bh_props->adaf_heating_T_threshold_cgs ||
+        T_gas_cgs < T_EoS_cgs * bh_props->fixed_T_above_EoS_factor)) ||
+      pj->sf_data.SFR > 0.f;
+#endif
+
+  double E_heat = E;
+  if (bh_props->adaf_kick_all_gas || is_ism) {
+    const float rand_adaf_kick = random_unit_interval_two_IDs(
+        bi->id, pj->id, ti_current, random_number_BH_feedback);
+    if (bh_props->adaf_kick_factor > rand_adaf_kick) {
+      double v_kick = bi->v_kick;
+      if (bh_props->adaf_wind_speed < 0.f)
+        v_kick = fmin(sqrt(2. * E / mj), fabs(bh_props->adaf_wind_speed));
+      const float v_min = bh_props->adaf_wind_min_speed;
+      if (v_min > 0.f && bh_props->adaf_wind_speed < 0.f && v_kick < v_min) {
+        /* Stochastic kick at v_min: on average all of E, as a kick */
+        bi->fb_adaf_E_kick += E;
+        bi->fb_adaf_M_kick += mj * (v_kick * v_kick) / (v_min * v_min);
+        E_heat = 0.;
+      } else {
+        const double E_kick = 0.5 * mj * v_kick * v_kick;
+        bi->fb_adaf_E_kick += E_kick;
+        bi->fb_adaf_M_kick += mj;
+        const double E_rest = fmax(E - E_kick, 0.);
+        if (bh_props->adaf_kick_all_gas) {
+          E_heat = E_rest;
+        } else {
+          bi->fb_adaf_E_lost_vcap += E_rest;
+          E_heat = 0.;
+        }
+      }
+    }
+    /* Gas not drawn for a kick is heated with all of E */
+  }
+
+  if (E_heat > 0.) {
+    const double T_max =
+        (bh_props->adaf_maximum_temperature > 0.f)
+            ? bh_props->adaf_maximum_temperature
+            : fabs(bh_props->adaf_maximum_temperature) * bi->virial_temperature;
+    const double u_max = T_max * bh_props->temp_to_u_factor;
+    const double u_new = fmin(u_init + E_heat / mj, u_max);
+    const double E_used = (u_new > u_init) ? (u_new - u_init) * mj : 0.;
+    bi->fb_adaf_E_heat += E_used;
+    bi->fb_adaf_E_lost_Tcap += E_heat - E_used;
+    if (E_used > 0.) bi->fb_adaf_M_heat += mj;
+  }
+}
+
+/**
  * @brief Swallowing interaction between two particles (non-symmetric).
  *
  * Function used to flag the gas particles that will be swallowed
@@ -757,6 +861,10 @@ runner_iact_nonsym_bh_gas_swallow(
 
       /* Normalized later */
       bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
+
+      /* Where this energy goes (diagnostics) */
+      black_holes_account_adaf_feedback(bi, pj, xpj, new_gas_mass, wi, cosmo,
+                                        bh_props, floor_props, ti_current);
     } else {
       /* --- The entire kernel is NOT heated here ---- */
 
