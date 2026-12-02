@@ -355,6 +355,8 @@ ObsidianAGN:
   df_boost_exponent:                    2.0             # Exponent beta of the boost (2 in DARWIN-1, 1 in DARWIN-2).
   df_boost_max:                         0               # Maximal boost alpha (0 = no cap, as in DARWIN). The uncapped boost locks the BH to its kernel gas velocity.
   df_coulomb_log:                       3.2             # ln Lambda of the supersonic Ostriker (1999) term.
+  df_max_velocity_fraction:             1.              # Fraction of the BH-gas relative velocity the friction may remove per step (1 = lock to the gas, < 1 = damped drag).
+  df_gas_velocity_sf_only:              0               # 1 = drag towards the star-forming gas velocity only (all friction gas if none), 0 = all friction gas.
   df_use_dynamical_mass:                0               # 0 = friction from the subgrid BH mass, 1 = from the dynamical (particle) mass.
   reposition_radius_from_softening:     1               # 1 = max_reposition_distance_ratio is in units of the Plummer baryon softening (EAGLE); 0 = in units of h_BH / 2.8 (earlier Obsidian).
   max_reposition_mass:                  1e20            # Maximal BH mass considered for BH repositioning in solar masses (large number implies we always reposition).

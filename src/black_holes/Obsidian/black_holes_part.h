@@ -295,6 +295,12 @@ struct bpart {
   float df_sound_speed_gas;
   float df_velocity_gas[3];
 
+  /*! Kernel weight and kernel-weighted velocity (BH frame) of the star-forming
+   * part of the dynamical-friction gas (ObsidianAGN:df_gas_velocity_sf_only)
+   */
+  float df_sf_weight;
+  float df_sf_velocity_gas[3];
+
   /*! Total number of time steps in which the black hole was active. */
   int number_of_time_steps;
 

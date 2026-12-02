@@ -544,6 +544,16 @@ struct black_holes_props {
   /*! Maximal boost alpha (<= 0: no cap, as in DARWIN) */
   float df_boost_max;
 
+  /*! Largest fraction of the BH-gas relative velocity the friction may
+   * remove per step (1: the BH can be brought to the gas velocity in one
+   * step; < 1: a damped drag) */
+  float df_max_velocity_fraction;
+
+  /*! Take the gas velocity the friction drags towards from the
+   * star-forming gas only (falling back to all the friction gas if the
+   * kernel has none)? */
+  int df_gas_velocity_sf_only;
+
   /*! Physical kernel gas density below which the BH is repositioned instead
    * of feeling dynamical friction (internal units) */
   float df_min_rho;
@@ -1887,14 +1897,25 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
   bp->df_boost_max =
       parser_get_opt_param_float(params, "ObsidianAGN:df_boost_max", 0.f);
   bp->df_min_rho = df_min_nH_cgs / bp->rho_to_n_cgs;
+  bp->df_max_velocity_fraction = parser_get_opt_param_float(
+      params, "ObsidianAGN:df_max_velocity_fraction", 1.f);
+  if (bp->df_max_velocity_fraction <= 0.f || bp->df_max_velocity_fraction > 1.f)
+    error("ObsidianAGN:df_max_velocity_fraction must be in (0, 1], not %g",
+          bp->df_max_velocity_fraction);
+  bp->df_gas_velocity_sf_only = parser_get_opt_param_int(
+      params, "ObsidianAGN:df_gas_velocity_sf_only", 0);
 
   if (engine_rank == 0 && bp->dynamical_friction_model)
     message(
         "Black hole gas dynamical friction on above nH=%g cm^-3 (repositioning "
-        "below); boost (nH/%g)^%g (max %g, 0: none), ln Lambda=%g, %s mass",
+        "below); boost (nH/%g)^%g (max %g, 0: none), ln Lambda=%g, %s mass; "
+        "at most %g of the relative velocity removed per step, towards the "
+        "%s gas velocity",
         df_min_nH_cgs, df_boost_nH_cgs, bp->df_boost_exponent, bp->df_boost_max,
         bp->df_coulomb_log,
-        bp->df_use_dynamical_mass ? "dynamical" : "subgrid");
+        bp->df_use_dynamical_mass ? "dynamical" : "subgrid",
+        bp->df_max_velocity_fraction,
+        bp->df_gas_velocity_sf_only ? "star-forming" : "kernel");
 
   if (engine_rank == 0) {
     message("Black holes kernel: %s with eta=%f (%.2f neighbours).",

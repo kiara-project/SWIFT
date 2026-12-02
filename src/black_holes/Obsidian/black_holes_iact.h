@@ -351,6 +351,12 @@ runner_iact_nonsym_bh_gas_density(
     bi->df_velocity_gas[0] += mj * wi * dv[0];
     bi->df_velocity_gas[1] += mj * wi * dv[1];
     bi->df_velocity_gas[2] += mj * wi * dv[2];
+    if (pj->sf_data.SFR > 0.f) {
+      bi->df_sf_weight += mj * wi;
+      bi->df_sf_velocity_gas[0] += mj * wi * dv[0];
+      bi->df_sf_velocity_gas[1] += mj * wi * dv[1];
+      bi->df_sf_velocity_gas[2] += mj * wi * dv[2];
+    }
   }
 
   /* Classify gas as hot or cold for accretion */

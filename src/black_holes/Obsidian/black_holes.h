@@ -887,6 +887,10 @@ __attribute__((always_inline)) INLINE static void black_holes_init_bpart(
   bp->df_velocity_gas[0] = 0.f;
   bp->df_velocity_gas[1] = 0.f;
   bp->df_velocity_gas[2] = 0.f;
+  bp->df_sf_weight = 0.f;
+  bp->df_sf_velocity_gas[0] = 0.f;
+  bp->df_sf_velocity_gas[1] = 0.f;
+  bp->df_sf_velocity_gas[2] = 0.f;
   bp->internal_energy_gas = 0.f;
   bp->gas_SFR = 0.f;
   bp->hot_gas_mass = 0.f;
@@ -1084,6 +1088,12 @@ __attribute__((always_inline)) INLINE static void black_holes_end_density(
     bp->df_velocity_gas[1] *= df_w_inv;
     bp->df_velocity_gas[2] *= df_w_inv;
     bp->df_rho_gas *= h_inv_dim;
+  }
+  if (bp->df_sf_weight > 0.f) {
+    const float df_sf_w_inv = 1.f / bp->df_sf_weight;
+    bp->df_sf_velocity_gas[0] *= df_sf_w_inv;
+    bp->df_sf_velocity_gas[1] *= df_sf_w_inv;
+    bp->df_sf_velocity_gas[2] *= df_sf_w_inv;
   }
 
   /* Non-weighted (no decoupled winds) properties below.
@@ -2385,7 +2395,11 @@ __attribute__((always_inline)) INLINE static double black_holes_gas_df_factor(
  * a = 4 pi alpha f(M) G^2 M_BH rho / c_s^2, along the gas velocity relative
  * to the BH, with alpha = max[(rho / rho_crit)^beta, 1] and f the Ostriker
  * factor. rho, c_s and the relative velocity are BH kernel averages over
- * gas that is neither decoupled nor has its cooling shut off.
+ * gas that is neither decoupled nor has its cooling shut off; with
+ * ObsidianAGN:df_gas_velocity_sf_only, the relative velocity is that of the
+ * star-forming part of this gas (if any). Per step the friction removes at
+ * most the fraction df_max_velocity_fraction of the relative velocity, so it
+ * can never make the BH overtake the gas.
  *
  * Sets bp->df_accel and bp->df_dv_max (both zero if the model is off or the
  * kernel gas is below the density threshold).
@@ -2411,9 +2425,15 @@ black_holes_compute_dynamical_friction(struct bpart *restrict bp,
   if (bp->df_rho_gas <= 0.f || rho_phys < props->df_min_rho) return 0;
 
   const double c_s_phys = bp->df_sound_speed_gas * cosmo->a_factor_sound_speed;
-  const double u2 = bp->df_velocity_gas[0] * bp->df_velocity_gas[0] +
-                    bp->df_velocity_gas[1] * bp->df_velocity_gas[1] +
-                    bp->df_velocity_gas[2] * bp->df_velocity_gas[2];
+
+  /* Gas velocity (BH frame) to drag towards: all the friction gas, or only
+   * its star-forming part if requested and present */
+  const float *u_gas =
+      (props->df_gas_velocity_sf_only && bp->df_sf_weight > 0.f)
+          ? bp->df_sf_velocity_gas
+          : bp->df_velocity_gas;
+  const double u2 =
+      u_gas[0] * u_gas[0] + u_gas[1] * u_gas[1] + u_gas[2] * u_gas[2];
   if (c_s_phys <= 0. || u2 <= 0.) return 1;
 
   /* Relative speed: internal (kick) units and physical */
@@ -2438,12 +2458,14 @@ black_holes_compute_dynamical_friction(struct bpart *restrict bp,
   /* Comoving acceleration as used by the gravity kick (a_phys = a_c / a^2),
    * pointing along the gas velocity relative to the BH */
   const double a_com = a_phys * cosmo->a * cosmo->a;
-  bp->df_accel[0] = a_com * bp->df_velocity_gas[0] / u_int;
-  bp->df_accel[1] = a_com * bp->df_velocity_gas[1] / u_int;
-  bp->df_accel[2] = a_com * bp->df_velocity_gas[2] / u_int;
+  bp->df_accel[0] = a_com * u_gas[0] / u_int;
+  bp->df_accel[1] = a_com * u_gas[1] / u_int;
+  bp->df_accel[2] = a_com * u_gas[2] / u_int;
 
-  /* Two half kicks per step: together at most the relative velocity */
-  bp->df_dv_max = 0.5f * u_int;
+  /* Two half kicks per step: together at most the fraction
+   * df_max_velocity_fraction of the relative velocity (1: the BH can at most
+   * be brought to move with the gas) */
+  bp->df_dv_max = 0.5f * props->df_max_velocity_fraction * u_int;
 
   return 1;
 }
