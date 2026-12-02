@@ -596,8 +596,10 @@ runner_iact_nonsym_bh_gas_repos(
  * Splits this particle's share of the ADAF energy into kick, heat and the
  * parts discarded above the kick speed cap and the heating temperature cap,
  * with the rules of runner_iact_nonsym_bh_gas_feedback(). Called from the
- * swallow loop, where the BH can be updated; the share is normalised with
- * the eligible gas of the density loop.
+ * swallow loop, where the BH can be updated. The swallow loop sees this
+ * step's gas but runs before this step's ADAF energy is computed, so the
+ * previous step's energy is used; the share is normalised with the eligible
+ * gas of the density loop, and jet particles get none.
  *
  * @param bi The black hole.
  * @param pj The gas particle.
@@ -617,9 +619,22 @@ black_holes_account_adaf_feedback(
     const struct entropy_floor_properties *floor_props,
     const integertime_t ti_current) {
 
-  if (bi->fb_eligible_wt_sum <= 0.f || bi->adaf_energy_to_dump <= 0.f) return;
-  const double E = (double)bi->adaf_energy_to_dump * mj * wi /
-                   bi->fb_eligible_wt_sum;
+  if (bi->fb_eligible_wt_sum <= 0.f || bi->fb_adaf_E_step <= 0.) return;
+
+  /* Jet particles get no ADAF energy in the feedback loop (same draw as the
+   * jet selection below in the swallow loop) */
+  if (bi->jet_mass_reservoir >= bh_props->jet_minimum_reservoir_mass &&
+      bi->ngb_mass >= bh_props->jet_minimum_reservoir_mass &&
+      pj->black_holes_data.jet_id < bi->id &&
+      black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props) > 0.f) {
+    const float kernel_wt =
+        (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
+    const float rand_jet = random_unit_interval_two_IDs(
+        bi->id, pj->id, ti_current, random_number_BH_kick);
+    if (rand_jet < bi->jet_mass_reservoir * kernel_wt) return;
+  }
+
+  const double E = bi->fb_adaf_E_step * mj * wi / bi->fb_eligible_wt_sum;
   if (E <= 0.) return;
 
   const double u_init = hydro_get_physical_internal_energy(pj, xpj, cosmo);

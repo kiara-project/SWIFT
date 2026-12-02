@@ -780,6 +780,7 @@ black_holes_reset_feedback_accounting(struct bpart *bp) {
   bp->fb_jet_E = 0.;
   bp->fb_adaf_M_kick = 0.;
   bp->fb_adaf_M_heat = 0.;
+  bp->fb_adaf_E_step = 0.;
 }
 
 __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
@@ -1629,6 +1630,10 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
   /* Host halo T_vir for this step's jet heating and ADAF heating cap */
   bp->virial_temperature = black_holes_virial_temperature(props, bp, cosmo);
 
+  /* The last step's ADAF energy was accounted in this step's swallow loop */
+  bp->fb_adaf_E_avail += bp->fb_adaf_E_step;
+  bp->fb_adaf_E_step = 0.;
+
   if (dt == 0. || bp->rho_gas == 0. || bp->h == 0.) return;
 
   /* Collect information about galaxy that the particle belongs to */
@@ -2153,7 +2158,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->adaf_energy_to_dump =
           adaf_ramp * get_black_hole_coupling(bp, props, cosmo, phys_const) *
           props->adaf_disk_efficiency * bp->accretion_rate * c * c * dt;
-      bp->fb_adaf_E_avail += bp->adaf_energy_to_dump;
+      bp->fb_adaf_E_step = bp->adaf_energy_to_dump;
     } else {
       const float adaf_v2 = bp->v_kick * bp->v_kick;
       const float mass_this_step =
