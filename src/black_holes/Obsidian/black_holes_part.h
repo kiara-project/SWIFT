@@ -230,6 +230,13 @@ struct bpart {
   double fb_adaf_M_kick;
   double fb_adaf_M_heat;
 
+  /*! Cumulative jet feedback actually given (physical internal units): kick
+   * energy (jet speed only; ADAF energy added to the kick is in E_kick
+   * above), jet heating not paid by the ADAF energy, jet mass kicked */
+  double fb_jet_E_kick;
+  double fb_jet_E_heat;
+  double fb_jet_M_kick;
+
   /*! ADAF energy of the last step (whole-kernel mode), used by the accounting
    * in the next swallow loop */
   double fb_adaf_E_step;

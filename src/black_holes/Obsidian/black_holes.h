@@ -781,6 +781,9 @@ black_holes_reset_feedback_accounting(struct bpart *bp) {
   bp->fb_adaf_M_kick = 0.;
   bp->fb_adaf_M_heat = 0.;
   bp->fb_adaf_E_step = 0.;
+  bp->fb_jet_E_kick = 0.;
+  bp->fb_jet_E_heat = 0.;
+  bp->fb_jet_M_kick = 0.;
 }
 
 __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
@@ -1404,6 +1407,9 @@ __attribute__((always_inline)) INLINE static void black_holes_swallow_bpart(
   bpi->fb_jet_E += bpj->fb_jet_E;
   bpi->fb_adaf_M_kick += bpj->fb_adaf_M_kick;
   bpi->fb_adaf_M_heat += bpj->fb_adaf_M_heat;
+  bpi->fb_jet_E_kick += bpj->fb_jet_E_kick;
+  bpi->fb_jet_E_heat += bpj->fb_jet_E_heat;
+  bpi->fb_jet_M_kick += bpj->fb_jet_M_kick;
 
   /* Total mass ever accreted, as in EAGLE */
   bpi->total_accreted_mass += bpj->total_accreted_mass;
@@ -2313,7 +2319,8 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       " fedd=%g madaf=%g tdyn=%g fsupp=%g vkick=%g spin=%g jeteff=%g"
       " fbondi=%g"
       " felig=%g EadafAvail=%g EadafKick=%g EadafHeat=%g EadafLostV=%g"
-      " EadafLostT=%g Ejet=%g MadafKick=%g MadafHeat=%g\n",
+      " EadafLostT=%g Ejet=%g MadafKick=%g MadafHeat=%g EjetKick=%g"
+      " EjetHeat=%g MjetKick=%g\n",
       cosmo->z, bp->id, galaxy_mstar * props->mass_to_solar_mass,
       galaxy_sfr_details * props->mass_to_solar_mass / props->time_to_yr,
       bp->mass * props->mass_to_solar_mass,
@@ -2358,7 +2365,9 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->fb_adaf_E_heat * E_cgs, bp->fb_adaf_E_lost_vcap * E_cgs,
       bp->fb_adaf_E_lost_Tcap * E_cgs, bp->fb_jet_E * E_cgs,
       bp->fb_adaf_M_kick * props->mass_to_solar_mass,
-      bp->fb_adaf_M_heat * props->mass_to_solar_mass);
+      bp->fb_adaf_M_heat * props->mass_to_solar_mass,
+      bp->fb_jet_E_kick * E_cgs, bp->fb_jet_E_heat * E_cgs,
+      bp->fb_jet_M_kick * props->mass_to_solar_mass);
 #endif
 
 #ifdef RT_KIARA
