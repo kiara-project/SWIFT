@@ -590,6 +590,150 @@ runner_iact_nonsym_bh_gas_repos(
 }
 
 /**
+ * @brief Energy of the jet heating of a jet particle (physical internal
+ * units), as in runner_iact_nonsym_bh_gas_feedback().
+ *
+ * @param bi The black hole.
+ * @param u_init Physical internal energy of the gas before the heating.
+ * @param mj Mass of the gas particle.
+ * @param jet_ramp Ramp-up of the jet energy above the ADAF mass limit.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static double
+black_holes_jet_heating_energy(const struct bpart *bi, const double u_init,
+                               const double mj, const float jet_ramp,
+                               const struct black_holes_props *bh_props) {
+  double T_jet = bh_props->jet_temperature;
+  if (T_jet < 0.) T_jet = fabs(T_jet) * bi->virial_temperature;
+  const double u_jet = T_jet * bh_props->temp_to_u_factor;
+  return (u_jet > u_init) ? jet_ramp * (u_jet - u_init) * mj : 0.;
+}
+
+/**
+ * @brief Split of the ADAF energy of a jet particle with
+ * adaf_energy_to_jet_particles: it first pays for the jet heating, then adds
+ * to the jet kick in energy up to the ADAF kick speed cap, then heats the
+ * particle up to the ADAF temperature cap; the rest is lost.
+ *
+ * @param bi The black hole.
+ * @param E ADAF energy of this particle.
+ * @param mj Mass of the gas particle.
+ * @param u_jet Physical internal energy after the jet heating.
+ * @param dE_jet Energy of the jet heating.
+ * @param bh_props The properties of the BH scheme.
+ * @param E_paid (return) Part of the jet heating paid by the ADAF energy.
+ * @param v_add (return) Speed added to the jet kick in energy.
+ * @param E_heat (return) Extra heating above the jet heating.
+ * @param E_lost (return) Energy lost at the temperature cap.
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_adaf_energy_on_jet_particle(
+    const struct bpart *bi, const double E, const double mj,
+    const double u_jet, const double dE_jet,
+    const struct black_holes_props *bh_props, double *E_paid, double *v_add,
+    double *E_heat, double *E_lost) {
+
+  *E_paid = fmin(E, dE_jet);
+  const double E_rest = E - *E_paid;
+  double v = sqrt(2. * E_rest / mj);
+  if (bh_props->adaf_wind_speed != 0.f)
+    v = fmin(v, fabs(bh_props->adaf_wind_speed));
+  *v_add = v;
+  const double E_left = fmax(E_rest - 0.5 * mj * v * v, 0.);
+
+  const double T_max =
+      (bh_props->adaf_maximum_temperature > 0.f)
+          ? bh_props->adaf_maximum_temperature
+          : fabs(bh_props->adaf_maximum_temperature) * bi->virial_temperature;
+  const double u_max = T_max * bh_props->temp_to_u_factor;
+  const double u_new = fmin(u_jet + E_left / mj, u_max);
+  *E_heat = (u_new > u_jet) ? (u_new - u_jet) * mj : 0.;
+  *E_lost = E_left - *E_heat;
+}
+
+/**
+ * @brief Will the jet selection of the swallow loop mark this particle as a
+ * jet particle of this BH (and is it treated as one in the feedback loop)?
+ * Same random draw as in runner_iact_nonsym_bh_gas_swallow().
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param wi The kernel weight.
+ * @param cosmo The cosmological model.
+ * @param bh_props The properties of the BH scheme.
+ * @param ti_current Current integer time value (for random numbers).
+ */
+__attribute__((always_inline)) INLINE static int black_holes_swallow_will_jet(
+    const struct bpart *bi, const struct part *pj, const float wi,
+    const struct cosmology *cosmo, const struct black_holes_props *bh_props,
+    const integertime_t ti_current) {
+
+  if (bi->jet_mass_reservoir < bh_props->jet_minimum_reservoir_mass ||
+      bi->ngb_mass < bh_props->jet_minimum_reservoir_mass ||
+      pj->black_holes_data.jet_id >= bi->id ||
+      black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props) <= 0.f)
+    return 0;
+  const float kernel_wt =
+      (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
+  const float rand_jet = random_unit_interval_two_IDs(
+      bi->id, pj->id, ti_current, random_number_BH_kick);
+  return (rand_jet < bi->jet_mass_reservoir * kernel_wt);
+}
+
+/**
+ * @brief Feedback energy accounting of a jet particle (diagnostics only, no
+ * effect on the gas). Called from the swallow loop when the particle is
+ * marked as a jet particle; with adaf_energy_to_jet_particles it also
+ * accounts the particle's ADAF energy (previous step's, as in
+ * black_holes_account_adaf_feedback()).
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param mj The mass of the gas particle after nibbling.
+ * @param wi The kernel weight.
+ * @param cosmo The cosmological model.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_account_jet_feedback(struct bpart *bi, const struct part *pj,
+                                 const float mj, const float wi,
+                                 const struct cosmology *cosmo,
+                                 const struct black_holes_props *bh_props) {
+
+  const float jet_ramp =
+      black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props);
+  if (jet_ramp <= 0.f) return;
+  const double v_jet =
+      black_hole_compute_jet_velocity(bi, cosmo, bh_props) * sqrt(jet_ramp);
+
+  /* Drifted energy: the swallow loop also sees foreign gas, which has no
+   * xpart */
+  const double u_init = hydro_get_drifted_physical_internal_energy(pj, cosmo);
+  const double dE_jet =
+      black_holes_jet_heating_energy(bi, u_init, mj, jet_ramp, bh_props);
+
+  double E_paid = 0.;
+  if (bh_props->adaf_energy_to_jet_particles &&
+      bh_props->adaf_wind_mass_loading == 0.f &&
+      bi->state == BH_states_adaf && bi->fb_adaf_E_step > 0. &&
+      bi->fb_eligible_wt_sum > 0.f) {
+    const double E = bi->fb_adaf_E_step * mj * wi / bi->fb_eligible_wt_sum;
+    double v_add, E_heat, E_lost;
+    black_holes_adaf_energy_on_jet_particle(bi, E, mj, u_init + dE_jet, dE_jet,
+                                            bh_props, &E_paid, &v_add, &E_heat,
+                                            &E_lost);
+    bi->fb_adaf_E_kick += 0.5 * mj * v_add * v_add;
+    bi->fb_adaf_E_heat += E_paid + E_heat;
+    bi->fb_adaf_E_lost_Tcap += E_lost;
+    if (v_add > 0.) bi->fb_adaf_M_kick += mj;
+  }
+
+  bi->fb_jet_E_kick += 0.5 * mj * v_jet * v_jet;
+  bi->fb_jet_E_heat += dE_jet - E_paid;
+  bi->fb_jet_M_kick += mj;
+}
+
+/**
  * @brief Feedback energy accounting of the whole-kernel ADAF mode
  * (diagnostics only, no effect on the gas).
  *
@@ -599,7 +743,8 @@ runner_iact_nonsym_bh_gas_repos(
  * swallow loop, where the BH can be updated. The swallow loop sees this
  * step's gas but runs before this step's ADAF energy is computed, so the
  * previous step's energy is used; the share is normalised with the eligible
- * gas of the density loop, and jet particles get none.
+ * gas of the density loop. Jet particles are accounted in
+ * black_holes_account_jet_feedback().
  *
  * @param bi The black hole.
  * @param pj The gas particle.
@@ -620,18 +765,9 @@ black_holes_account_adaf_feedback(
 
   if (bi->fb_eligible_wt_sum <= 0.f || bi->fb_adaf_E_step <= 0.) return;
 
-  /* Jet particles get no ADAF energy in the feedback loop (same draw as the
-   * jet selection below in the swallow loop) */
-  if (bi->jet_mass_reservoir >= bh_props->jet_minimum_reservoir_mass &&
-      bi->ngb_mass >= bh_props->jet_minimum_reservoir_mass &&
-      pj->black_holes_data.jet_id < bi->id &&
-      black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props) > 0.f) {
-    const float kernel_wt =
-        (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
-    const float rand_jet = random_unit_interval_two_IDs(
-        bi->id, pj->id, ti_current, random_number_BH_kick);
-    if (rand_jet < bi->jet_mass_reservoir * kernel_wt) return;
-  }
+  /* Jet particles: see black_holes_account_jet_feedback() */
+  if (black_holes_swallow_will_jet(bi, pj, wi, cosmo, bh_props, ti_current))
+    return;
 
   const double E = bi->fb_adaf_E_step * mj * wi / bi->fb_eligible_wt_sum;
   if (E <= 0.) return;
@@ -850,6 +986,18 @@ runner_iact_nonsym_bh_gas_swallow(
       /* Handle the ADAF heating separately */
       if (bi->state != BH_states_adaf) {
         pj->black_holes_data.swallow_id = bi->id;
+
+        /* A luminous slim disk also makes its kicked particles jet particles
+         * in the feedback loop (diagnostics) */
+        float lum_thresh_always_jet = bh_props->lum_thresh_always_jet;
+        if (lum_thresh_always_jet < 0.f)
+          lum_thresh_always_jet *= -pow(10.f, fmax(2.f - cosmo->z, 0));
+        if (bi->state == BH_states_slim_disk &&
+            bi->radiative_luminosity > lum_thresh_always_jet &&
+            !black_holes_swallow_will_jet(bi, pj, wi, cosmo, bh_props,
+                                          ti_current))
+          black_holes_account_jet_feedback(bi, pj, new_gas_mass, wi, cosmo,
+                                           bh_props);
       }
 
       /* Keep track of unresolved mass kicks */
@@ -935,6 +1083,10 @@ runner_iact_nonsym_bh_gas_swallow(
       if (pj->black_holes_data.jet_id < bi->id) {
         bi->jet_mass_kicked_this_step += new_gas_mass;
         pj->black_holes_data.jet_id = bi->id;
+
+        /* What this jet particle gets (diagnostics) */
+        black_holes_account_jet_feedback(bi, pj, new_gas_mass, wi, cosmo,
+                                         bh_props);
       } else {
         message(
             "BH %lld wants to kick jet particle %lld BUT CANNOT (old "
@@ -1501,6 +1653,31 @@ runner_iact_nonsym_bh_gas_feedback(
 
       tracers_after_black_holes_feedback(pj, xpj, with_cosmology, cosmo->a,
                                          time, delta_energy);
+    }
+
+    /* The particle's share of the ADAF energy: pays for the jet heating,
+     * then adds to the jet kick, then heats */
+    if (bh_props->adaf_energy_to_jet_particles && adaf_heat_flag &&
+        bh_props->adaf_wind_mass_loading == 0.f && bi->adaf_wt_sum > 0.f) {
+      float wj;
+      kernel_eval(sqrtf(r2) / hi, &wj);
+      const double mj = hydro_get_mass(pj);
+      const double E_adaf = bi->adaf_energy_to_dump * mj * wj / bi->adaf_wt_sum;
+      const double u_jet = hydro_get_physical_internal_energy(pj, xpj, cosmo);
+      const double dE_jet = (u_jet - u_init) * mj;
+      double E_paid, v_add, E_heat_adaf, E_lost;
+      black_holes_adaf_energy_on_jet_particle(bi, E_adaf, mj, u_jet, dE_jet,
+                                              bh_props, &E_paid, &v_add,
+                                              &E_heat_adaf, &E_lost);
+      v_kick = sqrtf(v_jet * v_jet + v_add * v_add);
+      if (E_heat_adaf > 0.) {
+        u_new = u_jet + E_heat_adaf / mj;
+        hydro_set_physical_internal_energy(pj, xpj, cosmo, u_new);
+        hydro_set_drifted_physical_internal_energy(pj, cosmo, NULL, u_new);
+        E_heat += E_heat_adaf;
+        tracers_after_black_holes_feedback(pj, xpj, with_cosmology, cosmo->a,
+                                           time, E_heat_adaf);
+      }
     }
 
   } /* jet_flag */
