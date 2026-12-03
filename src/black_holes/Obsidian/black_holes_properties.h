@@ -483,6 +483,11 @@ struct black_holes_props {
   /*! Maximal distance to reposition, in units of softening length */
   float max_reposition_distance_ratio;
 
+  /*! If no gas within the repositioning distance is a target, reposition
+   * onto the lowest-potential target gas in the rest of the kernel (still
+   * only if its potential is below the BH's) */
+  int reposition_kernel_fallback;
+
   /*! 1: the repositioning distance is in units of the baryon softening (as
    * in EAGLE); 0: in units of h_BH / (Plummer-equivalent factor) */
   int reposition_radius_from_softening;
@@ -1736,6 +1741,8 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       params, "ObsidianAGN:reposition_radius_from_softening", 1);
   bp->reposition_min_sf_ngbs = parser_get_opt_param_int(
       params, "ObsidianAGN:reposition_min_sf_ngbs", 1);
+  bp->reposition_kernel_fallback = parser_get_opt_param_int(
+      params, "ObsidianAGN:reposition_kernel_fallback", 0);
 
   bp->with_reposition_velocity_threshold = parser_get_param_int(
       params, "ObsidianAGN:with_reposition_velocity_threshold");

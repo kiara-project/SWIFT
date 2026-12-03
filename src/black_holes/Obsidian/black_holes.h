@@ -812,6 +812,7 @@ __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
   bp->number_of_direct_gas_swallows = 0;
   bp->number_of_repositions = 0;
   bp->number_of_reposition_attempts = 0;
+  bp->number_of_kernel_fallback_attempts = 0;
   bp->number_of_time_steps = 0;
   bp->last_minor_merger_time = -1.;
   bp->last_major_merger_time = -1.;
@@ -919,6 +920,10 @@ __attribute__((always_inline)) INLINE static void black_holes_init_bpart(
   bp->reposition.delta_x[2] = -FLT_MAX;
   bp->reposition.min_potential = FLT_MAX;
   bp->reposition.potential = FLT_MAX;
+  bp->reposition.min_potential_far = FLT_MAX;
+  bp->reposition.delta_x_far[0] = -FLT_MAX;
+  bp->reposition.delta_x_far[1] = -FLT_MAX;
+  bp->reposition.delta_x_far[2] = -FLT_MAX;
   bp->accretion_rate = 0.f;             /* Optionally accumulated ngb-by-ngb */
   bp->bondi_accretion_rate = 0.f;       /* Optionally accumulated ngb-by-ngb */
   bp->mass_at_start_of_step = bp->mass; /* bp->mass may grow in nibbling mode */
@@ -2509,6 +2514,18 @@ __attribute__((always_inline)) INLINE static void black_holes_end_reposition(
     return;
   }
 
+  /* No target within the repositioning distance: fall back on the best
+   * target in the rest of the kernel (checked against the BH's own
+   * potential below like any other) */
+  if (bp->reposition.min_potential == FLT_MAX &&
+      bp->reposition.min_potential_far != FLT_MAX) {
+    bp->reposition.min_potential = bp->reposition.min_potential_far;
+    bp->reposition.delta_x[0] = bp->reposition.delta_x_far[0];
+    bp->reposition.delta_x[1] = bp->reposition.delta_x_far[1];
+    bp->reposition.delta_x[2] = bp->reposition.delta_x_far[2];
+    bp->number_of_kernel_fallback_attempts++;
+  }
+
   /* First check: did we find any eligible neighbour particle to jump to? */
   if (bp->reposition.min_potential != FLT_MAX) {
 
@@ -2768,6 +2785,7 @@ INLINE static void black_holes_create_from_gas(
   /* We haven't repositioned yet, nor attempted it */
   bp->number_of_repositions = 0;
   bp->number_of_reposition_attempts = 0;
+  bp->number_of_kernel_fallback_attempts = 0;
   bp->last_repos_vel = 0.f;
   bp->df_accel[0] = 0.f;
   bp->df_accel[1] = 0.f;
