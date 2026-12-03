@@ -515,8 +515,10 @@ runner_iact_nonsym_bh_gas_repos(
       black_holes_max_reposition_distance2(bi, bh_props, grav_props);
 
   /* Is this gas neighbour close enough that we can consider its potential
-     for repositioning? */
-  if (r2 < max_dist_repos2) {
+     for repositioning? With reposition_kernel_fallback, the rest of the
+     kernel gives a fallback target, used only if there is none this close */
+  const int near = (r2 < max_dist_repos2);
+  if (near || bh_props->reposition_kernel_fallback) {
 
     /* Flag to check whether neighbour is slow enough to be considered
      * as repositioning target. Always true if velocity cut is switched off. */
@@ -577,13 +579,20 @@ runner_iact_nonsym_bh_gas_repos(
       }
 
       /* Is the potential lower? */
-      if (potential < bi->reposition.min_potential) {
+      if (near && potential < bi->reposition.min_potential) {
 
         /* Store this as our new best */
         bi->reposition.min_potential = potential;
         bi->reposition.delta_x[0] = -dx[0];
         bi->reposition.delta_x[1] = -dx[1];
         bi->reposition.delta_x[2] = -dx[2];
+      } else if (!near && potential < bi->reposition.min_potential_far) {
+
+        /* Best fallback target in the rest of the kernel */
+        bi->reposition.min_potential_far = potential;
+        bi->reposition.delta_x_far[0] = -dx[0];
+        bi->reposition.delta_x_far[1] = -dx[1];
+        bi->reposition.delta_x_far[2] = -dx[2];
       }
     }
   }

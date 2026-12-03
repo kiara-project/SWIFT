@@ -310,6 +310,10 @@ struct bpart {
    * lower potential than all eligible neighbours) */
   int number_of_reposition_attempts;
 
+  /*! Of these, the number that used a target in the rest of the kernel
+   * (reposition_kernel_fallback) */
+  int number_of_kernel_fallback_attempts;
+
   /* Velocity of most recent reposition jump */
   float last_repos_vel;
 
@@ -402,6 +406,12 @@ struct bpart {
 
     /*! Delta position to apply after the reposition procedure */
     double delta_x[3];
+
+    /*! Minimum potential and delta position of the gas in the rest of the
+     * kernel (beyond the repositioning radius), the fallback target with
+     * reposition_kernel_fallback */
+    float min_potential_far;
+    double delta_x_far[3];
 
   } reposition;
 
