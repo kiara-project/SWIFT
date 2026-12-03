@@ -603,7 +603,6 @@ runner_iact_nonsym_bh_gas_repos(
  *
  * @param bi The black hole.
  * @param pj The gas particle.
- * @param xpj The extended data of the gas particle.
  * @param mj The mass of the gas particle after nibbling.
  * @param wi The kernel weight.
  * @param cosmo The cosmological model.
@@ -613,8 +612,8 @@ runner_iact_nonsym_bh_gas_repos(
  */
 __attribute__((always_inline)) INLINE static void
 black_holes_account_adaf_feedback(
-    struct bpart *bi, const struct part *pj, const struct xpart *xpj,
-    const float mj, const float wi, const struct cosmology *cosmo,
+    struct bpart *bi, const struct part *pj, const float mj, const float wi,
+    const struct cosmology *cosmo,
     const struct black_holes_props *bh_props,
     const struct entropy_floor_properties *floor_props,
     const integertime_t ti_current) {
@@ -637,7 +636,9 @@ black_holes_account_adaf_feedback(
   const double E = bi->fb_adaf_E_step * mj * wi / bi->fb_eligible_wt_sum;
   if (E <= 0.) return;
 
-  const double u_init = hydro_get_physical_internal_energy(pj, xpj, cosmo);
+  /* Drifted energy: the swallow loop also sees foreign gas, which has no
+   * xpart */
+  const double u_init = hydro_get_drifted_physical_internal_energy(pj, cosmo);
 
 #if COOLING_GRACKLE_MODE >= 2
   const int is_ism = (pj->cooling_data.subgrid_temp > 0.f);
@@ -875,7 +876,7 @@ runner_iact_nonsym_bh_gas_swallow(
       bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
 
       /* Where this energy goes (diagnostics) */
-      black_holes_account_adaf_feedback(bi, pj, xpj, new_gas_mass, wi, cosmo,
+      black_holes_account_adaf_feedback(bi, pj, new_gas_mass, wi, cosmo,
                                         bh_props, floor_props, ti_current);
     } else {
       /* --- The entire kernel is NOT heated here ---- */
