@@ -752,9 +752,10 @@ runner_iact_nonsym_bh_gas_swallow(
   float prob = -1.f;
   float f_accretion = bi->f_accretion;
 
-  /* No accretion? Nothing to do */
-  if (f_accretion <= 0.f) return;
-
+  /* Note: no early return without accretion. The ADAF weights and the jet
+   * selection below need every eligible particle; returning here when
+   * f_accretion = 0 (no inflow this step, the BH accreting from its subgrid
+   * disk) gave the ADAF energy to no particle and delayed the jet. */
   const float pj_mass_orig = mj;
   const float nibbled_mass = f_accretion * pj_mass_orig;
 
@@ -773,12 +774,14 @@ runner_iact_nonsym_bh_gas_swallow(
    * for the radiative losses.
    */
   const float mass_deficit = bi->subgrid_mass - bi->mass_at_start_of_step;
-  if (mass_deficit > 0.f) {
-    /* Don't nibble from particles that are too small already */
-    if (mj < bh_props->min_gas_mass_for_nibbling) return;
 
-    /* Just enough to satisfy M_dot,inflow */
-    prob = (mass_deficit / f_accretion) * kernel_wt;
+  /* Is there accretion to do (nibbling), or else unresolved mass to kick? */
+  const int nibble = (f_accretion > 0.f && mass_deficit > 0.f);
+  if (nibble) {
+    /* Just enough to satisfy M_dot,inflow; don't nibble from particles that
+     * are too small already */
+    if (mj >= bh_props->min_gas_mass_for_nibbling)
+      prob = (mass_deficit / f_accretion) * kernel_wt;
   } else {
     /* Do not grow the physical mass, only kick */
     f_accretion = 0.f;
@@ -795,14 +798,17 @@ runner_iact_nonsym_bh_gas_swallow(
                                                   random_number_BH_swallow);
   float new_gas_mass = pj_mass_orig;
 
-  /* Are we lucky? */
-  if (rand < prob) {
+  /* Are we lucky? Not if nibbling would leave the particle below the
+   * minimum mass (for stability) */
+  const int lucky =
+      (rand < prob) &&
+      !(f_accretion > 0.f && pj_mass_orig - nibbled_mass <
+                                 bh_props->min_gas_mass_for_nibbling);
+  if (lucky) {
 
     if (f_accretion > 0.f) {
       const float bi_mass_orig = bi->mass;
       new_gas_mass = pj_mass_orig - nibbled_mass;
-      /* Don't go below the minimum for stability */
-      if (new_gas_mass < bh_props->min_gas_mass_for_nibbling) return;
 
       bi->mass += nibbled_mass;
       hydro_set_mass(pj, new_gas_mass);
@@ -856,7 +862,7 @@ runner_iact_nonsym_bh_gas_swallow(
       }
 
       /* Keep track of unresolved mass kicks */
-      if (mass_deficit <= 0.f) {
+      if (!nibble) {
         bi->unresolved_mass_kicked_this_step += new_gas_mass;
       }
     } else {
@@ -865,7 +871,7 @@ runner_iact_nonsym_bh_gas_swallow(
           "swallow id=%lld)",
           bi->id, pj->id, pj->black_holes_data.swallow_id);
     }
-  }  // rand < prob
+  }  // lucky
 
   /* When there is zero mass loading the ADAF mode heats the entire kernel
    * so all of the weights are required in the sum. */
