@@ -411,14 +411,18 @@ firehose_compute_mass_exchange(
   if (i_stream && pi->chemistry_data.radius_stream <= 0.f) return 0.f;
   if (j_stream && pj->chemistry_data.radius_stream <= 0.f) return 0.f;
 
-  /* No mixing with dense (ISM) ambient gas: a stream crosses gas denser
-   * than firehose_nh_ambient_max ballistically, as a plain decoupled wind,
-   * and only mixes with (and is slowed down by) the more diffuse gas
-   * outside. Comoving densities. */
+  /* Dense (ISM) ambient gas, denser than firehose_nh_ambient_max: by default
+   * a stream crosses it ballistically, as a plain decoupled wind, and only
+   * mixes with (and is slowed down by) the more diffuse gas outside. With
+   * firehose_dense_growth_only, the stream is not shredded by shear in
+   * dense gas but still entrains it through the (density-capped) mixing
+   * layer, which slows hot streams far more than cool ones. Comoving
+   * densities. */
   const struct part *p_amb = i_stream ? pj : pi;
-  if (hydro_get_comoving_density(p_amb) >
-      cd->firehose_ambient_rho_max * cosmo->a * cosmo->a * cosmo->a)
-    return 0.f;
+  const int dense_ambient =
+      (hydro_get_comoving_density(p_amb) >
+       cd->firehose_ambient_rho_max * cosmo->a * cosmo->a * cosmo->a);
+  if (dense_ambient && !cd->firehose_dense_growth_only) return 0.f;
 
   /* Stream particle cannot be an AGN jet particle
   if (i_stream &&
@@ -501,6 +505,12 @@ firehose_compute_mass_exchange(
     mixing_layer_time = mixing_layer_time_j;
   }
 
+  /* chi is the stream-to-ambient density contrast (pressure equilibrium).
+   * The growth rate is for a stream denser than its surroundings (chi >= 1,
+   * Mandelker et al.); a stream hotter than the ambient gas does not grow
+   * faster than one in pressure and temperature balance with it. */
+  chi = max(chi, 1.f);
+
   /* This should never happen. */
   if (dt <= 0.) return 0.f;
 
@@ -533,7 +543,8 @@ firehose_compute_mass_exchange(
       (4. / (chi * t_sound)) * pow(t_cool_mix / t_sound, -0.25) * dt;
 
   double delta_shear = 0.;
-  if (t_shear < t_cool_mix) delta_shear = (1. - exp(-dt / t_shear));
+  if (t_shear < t_cool_mix && !dense_ambient)
+    delta_shear = (1. - exp(-dt / t_shear));
 
   *w_frac = wi / sum_wi;
   *w_frac_amb = w_amb / sum_w_amb;

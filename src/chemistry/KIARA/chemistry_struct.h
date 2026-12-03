@@ -156,6 +156,10 @@ struct chemistry_global_data {
   /*! Firehose wind model maximum density */
   float firehose_ambient_rho_max;
 
+  /*! Above firehose_ambient_rho_max: no exchange (0), or growth (cooling-
+   * driven entrainment) only, without shear mixing (1) */
+  int firehose_dense_growth_only;
+
   /*! Firehose wind model minimum thermal energy */
   float firehose_u_floor;
 

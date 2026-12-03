@@ -634,6 +634,9 @@ static INLINE void chemistry_init_backend(struct swift_params *parameter_file,
         parameter_file, "KIARAChemistry:firehose_nh_ambient_max_cgs", 0.1f);
     data->firehose_ambient_rho_max /= data->rho_to_n_cgs;
 
+    data->firehose_dense_growth_only = parser_get_opt_param_int(
+        parameter_file, "KIARAChemistry:firehose_dense_growth_only", 0);
+
     data->firehose_u_floor = parser_get_opt_param_float(
         parameter_file, "KIARAChemistry:firehose_temp_floor", 1.e4f);
     data->firehose_u_floor *= data->temp_to_u_factor * data->T_to_internal;

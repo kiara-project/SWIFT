@@ -148,6 +148,7 @@ KIARAChemistry:
   diffusion_coefficient:        0.472                   # 0.472 is default value from Rennehan (2021), they quote C*h^2*|S| not (C*h)^2|S|
   use_firehose_wind_model:      1                       # Turns on Firehose wind model (tracks outflow stream/ambient mixing when "decoupled")
   firehose_nh_ambient_max_cgs:  1.e-3
+  firehose_dense_growth_only:   0                       # above firehose_nh_ambient_max_cgs: 0 = no exchange, 1 = growth (entrainment) only, no shear
   firehose_temp_floor:          1.e3
   firehose_recoupling_mach:     1.0
   firehose_recoupling_u_factor: 0.5
@@ -246,7 +247,7 @@ KIARAFeedback:
   wind_velocity_suppression_redshift:   -11.
   wind_eta_suppression_redshift:        -11.
   metal_dependent_vwind:                0               # 0=Off, 1=vwind boost, 2=eta boost, 3=both boost
-  cold_wind_temperature_K:              8000            #
+  cold_wind_temperature_K:              8000            # 0 = winds keep their own temperature
   hot_wind_temperature_K:               8000            # converted to K from erg/g released by 1 SN per ~100Mo
   minimum_galaxy_stellar_mass_Msun:     32 mgas       # Floor for M* in the FIRE wind formula (Msun, or '<x> mgas'; 5.8e8 Msun at the calibration resolution)
   wind_decouple_time_factor:            0.1            # fraction of Hubble time at launch to decouple (max)
