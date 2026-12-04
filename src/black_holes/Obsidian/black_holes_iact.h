@@ -373,7 +373,7 @@ runner_iact_nonsym_bh_gas_density(
    * (same static cuts as runner_iact_nonsym_bh_gas_repos) */
   if (!pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
       pj->sf_data.SFR > 0.f &&
-      bi->galaxy_data.stellar_mass <= pj->galaxy_data.stellar_mass &&
+      bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass &&
       r2 < black_holes_max_reposition_distance2(bi, bh_props, grav_props))
     bi->num_sf_repos_ngbs++;
 
@@ -519,8 +519,9 @@ runner_iact_nonsym_bh_gas_repos(
       bi->num_sf_repos_ngbs >= bh_props->reposition_min_sf_ngbs)
     return;
 
-  /* Only reposition BH onto gas in a galaxy of same or greater mass */
-  if (bi->galaxy_data.stellar_mass > pj->galaxy_data.stellar_mass) return;
+  /* Only reposition BH onto gas in its own galaxy (not onto a more massive
+   * neighbour: that is what BH mergers are for) */
+  if (bi->galaxy_data.stellar_mass != pj->galaxy_data.stellar_mass) return;
 
   float wi;
 
