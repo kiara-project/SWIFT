@@ -501,6 +501,12 @@ firehose_compute_mass_exchange(
     mixing_layer_time = mixing_layer_time_j;
   }
 
+  /* chi is the stream-to-ambient density contrast (pressure equilibrium).
+   * The growth rate is for a stream denser than its surroundings (chi >= 1,
+   * Mandelker et al.); a stream hotter than the ambient gas does not grow
+   * faster than one in pressure and temperature balance with it. */
+  chi = max(chi, 1.f);
+
   /* This should never happen. */
   if (dt <= 0.) return 0.f;
 
