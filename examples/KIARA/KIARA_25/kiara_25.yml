@@ -342,7 +342,7 @@ ObsidianAGN:
   slim_disk_wind_dir:                   1               # 0=random, 1=L_gas, 2=L_BH, 3=outwards
   slim_disk_decouple_time_factor:       0.1 
   minimum_black_hole_mass_unresolved_Msun: 1 mgas        # BH mass at which unresolved feedback is viable (Msun, or '<x> mgas'; 1.8e7 Msun at the calibration resolution)
-  dynamical_friction_model:             1               # Subgrid gas dynamical friction (Dubois+13, DARWIN-1): 0 = off (repositioning only), 1 = friction where kernel non-wind gas nH > df_min_nH_cgs, repositioning below.
+  dynamical_friction_model:             0               # Subgrid gas dynamical friction (Dubois+13, DARWIN-1): 0 = off (repositioning only), 1 = friction where kernel non-wind gas nH > df_min_nH_cgs, repositioning below.
   df_min_nH_cgs:                        0.1             # Kernel gas density [cm^-3] below which the BH is repositioned instead of feeling friction.
   df_boost_nH_cgs:                      0.1             # Density [cm^-3] above which the friction is boosted by alpha = (nH / df_boost_nH_cgs)^df_boost_exponent.
   df_boost_exponent:                    2.0             # Exponent beta of the boost (2 in DARWIN-1, 1 in DARWIN-2).
@@ -352,9 +352,9 @@ ObsidianAGN:
   reposition_radius_from_softening:     1               # 1 = max_reposition_distance_ratio is in units of the Plummer baryon softening (EAGLE); 0 = in units of h_BH / 2.8 (earlier Obsidian).
   max_reposition_mass:                  1e20            # Maximal BH mass considered for BH repositioning in solar masses (large number implies we always reposition).
   max_reposition_distance_ratio:        1.4             # Maximal distance a BH can be repositioned, in units of equiv Plummer softening length.
-  reposition_kernel_fallback:           0               # 1 = if no gas within the repositioning distance is a target, use the lowest-potential target gas in the rest of the kernel (still only if below the BH potential)
+  reposition_kernel_fallback:           1               # 1 = if no gas within the repositioning distance is a target, use the lowest-potential target gas in the rest of the kernel (still only if below the BH potential)
   reposition_min_sf_ngbs:               1               # Reposition onto star-forming gas (SFR > 0) only, unless fewer than this many SF gas neighbours are eligible targets; then onto any gas.
-  with_reposition_velocity_threshold:   1               # Should we only reposition to particles that move slowly w.r.t. the black hole?
+  with_reposition_velocity_threshold:   0               # Should we only reposition to particles that move slowly w.r.t. the black hole?
   max_reposition_velocity_ratio:        0.5             # Maximal velocity offset of a particle to reposition a BH to, in units of the ambient sound speed of the BH. Only meaningful if with_reposition_velocity_threshold is 1.
   min_reposition_velocity_threshold:    -1.0            # Minimal value of the velocity threshold for repositioning [km/s], set to < 0 for no effect. Only meaningful if with_reposition_velocity_threshold is 1.
   set_reposition_speed:                 0               # Should we reposition black holes with (at most) a prescribed speed towards the potential minimum?
