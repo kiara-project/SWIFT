@@ -262,6 +262,7 @@ KIARAFeedback:
   recouple_escape_kernels:              3.               # recouple a non-jet wind still/again in ISM-density ambient gas after this many launch kernel-crossing times (0 = off)
   recouple_escape_length:               1                # escape length: 0 = launch kernel, 1 = initial firehose stream radius
   recouple_escape_nH_cgs:               0.1              # escape-time recoupling only where ambient nH > this (default recouple_ism_density_nH_cgs; 0 = anywhere)
+  wind_recouple_log_fraction:           0                # fraction of winds (by ID) whose recouplings are logged with the reason (WIND_RECOUPLE lines)
   SNII_energy_multiplier:               1.0
   wind_energy_from_chem5:               1               # wind energy budget = chem5 SNII (incl. HN) + SNIa energy (not also thermal while launching), no metallicity boost; 0 = 1e51 erg per SN x metal_dependent_vwind boost
   vwind_sigma_sfr_slope:                0.0              # v_w *= (Sigma_SFR/pivot)^slope (0 = off)
@@ -337,6 +338,7 @@ ObsidianAGN:
   adaf_kick_factor:                     1.0              # frac of ADAF energy to use in kick (as opposed to  heating)
   adaf_kick_all_gas:                    1                # 1 = kick all eligible kernel gas (not only ISM) and heat it with the energy above the kick cap
   adaf_heat_decoupled_gas:              0                # 1 = decoupled (non-jet) winds in the kernel also get their ADAF share, keeping their decoupling
+  recouple_bound_kernel_winds:          0                # 1 = decoupled (non-jet) winds that cannot climb out of a BH kernel recouple
   adaf_decouple_time_factor:            0.0  
   quasar_coupling:                      0.2            # How much of the energy couples to the medium. <1
   quasar_wind_momentum_flux:            20.0            # This number times L/c for momentum loading.

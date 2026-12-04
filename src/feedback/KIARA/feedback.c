@@ -1938,6 +1938,11 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:bh_recouple_log", 0);
   if (engine_rank == 0 && fp->bh_recouple_log)
     message("Logging BH_RECOUPLE lines for BH-launched (jet/wind) particles");
+  fp->wind_recouple_log_fraction = parser_get_opt_param_float(
+      params, "KIARAFeedback:wind_recouple_log_fraction", 0.f);
+  if (engine_rank == 0 && fp->wind_recouple_log_fraction > 0.f)
+    message("Logging WIND_RECOUPLE lines for a fraction %g of the winds",
+            fp->wind_recouple_log_fraction);
   if (engine_rank == 0)
     message("Jets recouple below nH=%g cm^-3 or below Mach %g",
             fp->jet_recouple_nH_cgs, fp->jet_recouple_mach);

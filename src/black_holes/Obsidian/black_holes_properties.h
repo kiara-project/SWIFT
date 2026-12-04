@@ -379,6 +379,11 @@ struct black_holes_props {
    * for the other gas, but keep their decoupling (they are not relaunched) */
   int adaf_heat_decoupled_gas;
 
+  /*! 1 = decoupled (non-jet) winds in a BH kernel that cannot climb out of
+   * it (kinetic energy relative to the BH below the potential difference to
+   * the kernel edge) recouple */
+  int recouple_bound_kernel_winds;
+
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
    * share is always a MAD) */
@@ -1559,6 +1564,9 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->adaf_heat_decoupled_gas = parser_get_opt_param_int(
       params, "ObsidianAGN:adaf_heat_decoupled_gas", 0);
+
+  bp->recouple_bound_kernel_winds = parser_get_opt_param_int(
+      params, "ObsidianAGN:recouple_bound_kernel_winds", 0);
 
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);

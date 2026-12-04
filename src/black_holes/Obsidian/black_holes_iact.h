@@ -349,6 +349,10 @@ runner_iact_nonsym_bh_gas_density(
   /* weighting for feedback */
   bi->kernel_wt_sum += mj * wi;
 
+  /* Potential at about the kernel edge (recouple_bound_kernel_winds) */
+  bi->kernel_max_potential =
+      max(bi->kernel_max_potential, pj->black_holes_data.potential);
+
   /* Gas eligible for feedback, as in black_hole_gas_is_eligible(), and
    * decoupled winds that get ADAF energy (diagnostics) */
   if ((!pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
@@ -1301,6 +1305,20 @@ runner_iact_nonsym_bh_gas_feedback(
     }
   }
 #endif
+
+  /* A (non-jet) wind that cannot climb out of the BH kernel is no longer an
+   * outflow: flag it to recouple (see feedback_recouple_part()). Bound if
+   * its kinetic energy relative to the BH is below the potential difference
+   * to the kernel edge (the highest potential of the kernel gas); physical
+   * v = v_int / a and phi = phi_com / a. */
+  if (bh_props->recouple_bound_kernel_winds && pj->decoupled &&
+      !pj->feedback_data.jet_decoupled &&
+      bi->kernel_max_potential > -FLT_MAX) {
+    const float dv2 = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
+    if (0.5f * dv2 <
+        cosmo->a * (bi->kernel_max_potential - pj->black_holes_data.potential))
+      pj->feedback_data.escape_crossing_time = -1.f;
+  }
 
   /* Decoupled winds only get their share of the whole-kernel ADAF energy
    * (adaf_heat_decoupled_gas): no jet, no swallow kick, no relaunch */

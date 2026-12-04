@@ -320,6 +320,10 @@ struct feedback_props {
   /*! Log each recoupling of a BH-launched (jet or wind) particle? */
   int bh_recouple_log;
 
+  /*! Fraction of wind particles (by ID) whose recouplings, of any kind of
+   * wind, are logged with the reason (WIND_RECOUPLE lines; 0 = none) */
+  float wind_recouple_log_fraction;
+
   /*! The internal energy corresponding to the unheated wind temperature */
   float cold_wind_internal_energy;
 

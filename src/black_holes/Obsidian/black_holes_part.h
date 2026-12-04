@@ -204,6 +204,10 @@ struct bpart {
   float fb_eligible_mass;
   float fb_eligible_wt_sum;
 
+  /*! Highest (comoving) gravitational potential of the gas in the kernel,
+   * about that at the kernel edge (recouple_bound_kernel_winds) */
+  float kernel_max_potential;
+
   /*! Cumulative since formation (summed in mergers), physical internal
    * units: ADAF energy available (whole-kernel mode), given as kicks, given
    * as heat, discarded above the kick speed cap, discarded above the heating

@@ -146,7 +146,8 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
       p->feedback_data.decoupled_time += dt_part;
 
       /**
-       * Recouple under 4 conditions:
+       * Recouple under these conditions (and (4) escape time and (5) bound
+       * in a BH kernel, below):
        * (1) Below the density threshold (ambient density, see below).
        * (2) If the stream radius is negative.
        * (3) If the timer runs out within the next step (the remaining delay
@@ -210,18 +211,65 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
         timer_recouple = jet_ok;
       }
 
+      /* (5) A non-jet wind bound in a BH kernel (flagged by the BH feedback
+       * loop, ObsidianAGN:recouple_bound_kernel_winds) */
+      const int bh_bound_recouple =
+          (p->feedback_data.escape_crossing_time < 0.f);
+
       const int recouple = (timer_recouple ||
                             p->chemistry_data.radius_stream < 0.f ||
                             rho_amb_nH_cgs < rho_recouple_cgs ||
-                            escape_recouple);
+                            escape_recouple || bh_bound_recouple);
+
+      const int reason = (timer_recouple ? 1 : 0) +
+                         (p->chemistry_data.radius_stream < 0.f ? 2 : 0) +
+                         (rho_amb_nH_cgs < rho_recouple_cgs ? 4 : 0) +
+                         (escape_recouple ? 8 : 0) +
+                         (bh_bound_recouple ? 16 : 0);
+
+      /* Optional log of a sample (by ID hash) of all wind recouplings, when
+       * decided */
+      const unsigned long long id_hash =
+          ((unsigned long long)p->id * 2654435761ULL) % 4294967296ULL;
+      if (recouple && p->decoupled == 1 &&
+          fb_props->wind_recouple_log_fraction > 0.f &&
+          (double)id_hash <
+              fb_props->wind_recouple_log_fraction * 4294967296.) {
+        const int type = xp->feedback_data.bh_launch_type;
+        double d2 = 0.;
+        for (int k = 0; k < 3; k++) {
+          double dx = p->x[k] - xp->feedback_data.bh_launch_pos[k];
+          const double box = e->s->dim[k];
+          if (dx > 0.5 * box) dx -= box;
+          if (dx < -0.5 * box) dx += box;
+          d2 += dx * dx;
+        }
+        float v_rel2 = 0.f;
+        if (p->chemistry_data.w_ambient > 0.f) {
+          for (int k = 0; k < 3; k++) {
+            const float dv_k = p->v[k] - p->chemistry_data.v_ambient[k];
+            v_rel2 += dv_k * dv_k;
+          }
+        }
+        const float u_phys = hydro_get_physical_internal_energy(p, xp, cosmo);
+        const float m = hydro_get_mass(p);
+        message(
+            "WIND_RECOUPLE: z=%.4f id=%lld type=%d reason=%d fexch=%.3g "
+            "t_dec=%.4g Myr dist=%.4g pkpc v_rel=%.4g km/s nH=%.3g "
+            "nHamb=%.3g T=%.3g m=%.4g",
+            cosmo->z, p->id, type, reason,
+            (m > 0.f) ? p->chemistry_data.exchanged_mass / m : 0.f,
+            p->feedback_data.decoupled_time * fb_props->time_to_Myr,
+            type > 0 ? sqrt(d2) * cosmo->a * fb_props->length_to_kpc : -1.,
+            sqrtf(v_rel2) * cosmo->a_inv / fb_props->kms_to_internal,
+            rho_nH_cgs, rho_amb_nH_cgs, u_phys / fb_props->temp_to_u_factor,
+            m * fb_props->mass_to_solar_mass);
+      }
 
       /* Optional log of where and why BH-launched particles recouple */
       if (recouple && p->decoupled != 1 && fb_props->bh_recouple_log &&
-          xp->feedback_data.bh_launch_type > 0) {
-        const int reason = (timer_recouple ? 1 : 0) +
-                           (p->chemistry_data.radius_stream < 0.f ? 2 : 0) +
-                           (rho_amb_nH_cgs < rho_recouple_cgs ? 4 : 0) +
-                           (escape_recouple ? 8 : 0);
+          (xp->feedback_data.bh_launch_type == 1 ||
+           xp->feedback_data.bh_launch_type == 2)) {
         double d2 = 0.;
         float v2 = 0.f;
         for (int k = 0; k < 3; k++) {

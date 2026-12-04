@@ -524,6 +524,15 @@ __attribute__((always_inline)) INLINE static void feedback_kick_gas_around_star(
     pj->feedback_data.number_of_times_decoupled += 1;
     xpj->feedback_data.bh_launch_type = 0;
 
+    /* Record the launch for the optional wind recoupling log */
+    if (fb_props->wind_recouple_log_fraction > 0.f) {
+      xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
+      xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
+      xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
+      xpj->feedback_data.bh_launch_time = cosmo->time;
+      xpj->feedback_data.bh_launch_type = 3;
+    }
+
     /* Kicked and handled */
     pj->feedback_data.kick_id = -1;
 
