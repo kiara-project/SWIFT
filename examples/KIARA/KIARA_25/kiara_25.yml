@@ -327,7 +327,8 @@ ObsidianAGN:
   adaf_energy_ramp_width:               3.0
   adaf_cooling_shutoff_factor:          1.0            # shut of cooling around ADAF BH for this * min(h/c_s, dt_bh). -1 puts half ADAF energy into heat (no cooling shutoff) + half into kick, similar to SIMBA.
   adaf_kick_factor:                     1.0              # frac of ADAF energy to use in kick (as opposed to  heating)
-  adaf_kick_all_gas:                    0                # 1 = kick all eligible kernel gas (not only ISM) and heat it with the energy above the kick cap
+  adaf_kick_all_gas:                    1                # 1 = kick all eligible kernel gas (not only ISM) and heat it with the energy above the kick cap
+  adaf_heat_decoupled_gas:              0                # 1 = decoupled (non-jet) winds in the kernel also get their ADAF share, keeping their decoupling
   adaf_decouple_time_factor:            0.0  
   quasar_coupling:                      0.2            # How much of the energy couples to the medium. <1
   quasar_wind_momentum_flux:            20.0            # This number times L/c for momentum loading.

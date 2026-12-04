@@ -374,6 +374,11 @@ struct black_holes_props {
    * particle with the energy left above the kick speed cap */
   int adaf_kick_all_gas;
 
+  /*! ADAF (whole-kernel mode): 1 = decoupled winds in the kernel (not jets,
+   * not gas with cooling off) also get their share of the ADAF energy, as
+   * for the other gas, but keep their decoupling (they are not relaunched) */
+  int adaf_heat_decoupled_gas;
+
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
    * share is always a MAD) */
@@ -1551,6 +1556,9 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->adaf_kick_all_gas =
       parser_get_opt_param_int(params, "ObsidianAGN:adaf_kick_all_gas", 0);
+
+  bp->adaf_heat_decoupled_gas = parser_get_opt_param_int(
+      params, "ObsidianAGN:adaf_heat_decoupled_gas", 0);
 
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);

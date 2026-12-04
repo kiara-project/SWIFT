@@ -217,6 +217,32 @@ __attribute__((always_inline)) INLINE static int black_hole_gas_is_eligible(
 }
 
 /**
+ * @brief Is this gas particle a decoupled wind that gets its share of the
+ * whole-kernel ADAF energy (ObsidianAGN:adaf_heat_decoupled_gas)?
+ *
+ * Decoupled winds are never eligible for accretion or feedback (see
+ * black_hole_gas_is_eligible()); with this option, non-jet winds with
+ * cooling on are heated and kicked by the ADAF energy like the other kernel
+ * gas, but keep their decoupling. Winds are not in FoF galaxies, so only the
+ * BH has to be in one.
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static int
+black_hole_gas_is_adaf_decoupled_target(
+    const struct bpart *bi, const struct part *pj,
+    const struct black_holes_props *bh_props) {
+
+  return bh_props->adaf_heat_decoupled_gas &&
+         bh_props->adaf_wind_mass_loading == 0.f && pj->decoupled &&
+         !pj->feedback_data.jet_decoupled &&
+         pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
+         bi->galaxy_data.stellar_mass > 0.f;
+}
+
+/**
  * @brief Categorise gas temperature as hot/cold/neither for BH accretion.
  *
  * @param bi First particle (black hole).
@@ -323,11 +349,12 @@ runner_iact_nonsym_bh_gas_density(
   /* weighting for feedback */
   bi->kernel_wt_sum += mj * wi;
 
-  /* Gas eligible for feedback, as in black_hole_gas_is_eligible()
-   * (diagnostics) */
-  if (!pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
-      bi->galaxy_data.stellar_mass > 0.f &&
-      bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass) {
+  /* Gas eligible for feedback, as in black_hole_gas_is_eligible(), and
+   * decoupled winds that get ADAF energy (diagnostics) */
+  if ((!pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
+       bi->galaxy_data.stellar_mass > 0.f &&
+       bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass) ||
+      black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props)) {
     bi->fb_eligible_mass += mj;
     bi->fb_eligible_wt_sum += mj * wi;
   }
@@ -619,13 +646,14 @@ black_holes_account_adaf_feedback(
     const struct cosmology *cosmo,
     const struct black_holes_props *bh_props,
     const struct entropy_floor_properties *floor_props,
-    const integertime_t ti_current) {
+    const integertime_t ti_current, const int can_be_jet) {
 
   if (bi->fb_eligible_wt_sum <= 0.f || bi->fb_adaf_E_step <= 0.) return;
 
   /* Jet particles get no ADAF energy in the feedback loop (same draw as the
    * jet selection below in the swallow loop) */
-  if (bi->jet_mass_reservoir >= bh_props->jet_minimum_reservoir_mass &&
+  if (can_be_jet &&
+      bi->jet_mass_reservoir >= bh_props->jet_minimum_reservoir_mass &&
       bi->ngb_mass >= bh_props->jet_minimum_reservoir_mass &&
       pj->black_holes_data.jet_id < bi->id &&
       black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props) > 0.f) {
@@ -736,7 +764,24 @@ runner_iact_nonsym_bh_gas_swallow(
   const float dv[3] = {bi->v[0] - pj->v[0], bi->v[1] - pj->v[1],
                        bi->v[2] - pj->v[2]};
 
-  if (black_hole_gas_is_eligible(bi, pj, dv, dx) == 0) return;
+  if (black_hole_gas_is_eligible(bi, pj, dv, dx) == 0) {
+
+    /* A decoupled wind is not swallowed or made a jet, but may get its
+     * share of the whole-kernel ADAF energy */
+    if (bi->state == BH_states_adaf &&
+        black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props)) {
+      float wi;
+      kernel_eval(sqrtf(r2) / hi, &wi);
+      const float mj = hydro_get_mass(pj);
+      const float adaf_wt = mj * wi;
+      bi->adaf_wt_sum += adaf_wt;
+      bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
+      black_holes_account_adaf_feedback(bi, pj, mj, wi, cosmo, bh_props,
+                                        floor_props, ti_current,
+                                        /*can_be_jet=*/0);
+    }
+    return;
+  }
 
   /* Compute the kernel function */
   const float r = sqrtf(r2);
@@ -886,7 +931,8 @@ runner_iact_nonsym_bh_gas_swallow(
 
       /* Where this energy goes (diagnostics) */
       black_holes_account_adaf_feedback(bi, pj, new_gas_mass, wi, cosmo,
-                                        bh_props, floor_props, ti_current);
+                                        bh_props, floor_props, ti_current,
+                                        /*can_be_jet=*/1);
     } else {
       /* --- The entire kernel is NOT heated here ---- */
 
@@ -1255,7 +1301,13 @@ runner_iact_nonsym_bh_gas_feedback(
   }
 #endif
 
-  if (black_hole_gas_is_eligible(bi, pj, dv, dx) == 0) return;
+  /* Decoupled winds only get their share of the whole-kernel ADAF energy
+   * (adaf_heat_decoupled_gas): no jet, no swallow kick, no relaunch */
+  const int adaf_decoupled =
+      !black_hole_gas_is_eligible(bi, pj, dv, dx) &&
+      black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props);
+  if (!adaf_decoupled && black_hole_gas_is_eligible(bi, pj, dv, dx) == 0)
+    return;
 
   /* Need time-step for decoupling and ADAF heating */
   double dt;
@@ -1286,7 +1338,8 @@ runner_iact_nonsym_bh_gas_feedback(
   const double T_vir = bi->virial_temperature;
 
   /* In the swallow loop the particle was marked as a kick particle */
-  const int swallow_flag = (pj->black_holes_data.swallow_id == bi->id);
+  const int swallow_flag =
+      !adaf_decoupled && (pj->black_holes_data.swallow_id == bi->id);
 
   /* Can get reset if there is a adaf_kick_factor > 0 and heating */
   int adaf_kick_flag = 0;
@@ -1313,7 +1366,7 @@ runner_iact_nonsym_bh_gas_feedback(
   }
 
   /* In the swallow loop the particle was marked as a jet particle */
-  int jet_flag = (pj->black_holes_data.jet_id == bi->id);
+  int jet_flag = !adaf_decoupled && (pj->black_holes_data.jet_id == bi->id);
 
   /* If we have a luminous AGN in slim disk mode, also have a jet */
   float lum_thresh_always_jet = bh_props->lum_thresh_always_jet;
@@ -1584,76 +1637,80 @@ runner_iact_nonsym_bh_gas_feedback(
       hydro_set_v_sig_based_on_velocity_kick(pj, cosmo, v_kick);
       pj->chemistry_data.diffusion_coefficient = 0.f;
 
-      float f_decouple = 0.f;
-      switch (bi->state) {
-        case BH_states_adaf:
-          f_decouple = bh_props->adaf_decouple_time_factor;
-          break;
-        case BH_states_quasar:
-          f_decouple = bh_props->quasar_decouple_time_factor;
-          break;
-        case BH_states_slim_disk:
-          f_decouple = bh_props->slim_disk_decouple_time_factor;
-          break;
-      }
-
-      /* Hubble time in internal units */
-      const double t_H = cosmology_get_time_since_big_bang(cosmo, cosmo->a);
-
-      /* Set delay time to at least the time-step*/
-      pj->feedback_data.decoupling_delay_time = dt + f_decouple * t_H;
-      pj->decoupled = 1;
-      pj->feedback_data.jet_decoupled = jet_flag;
-
-      pj->feedback_data.decoupled_time = 0.f;
-
-      /* Give the wind a firehose stream radius, as for stellar winds, from
-       * the BH's wind mass outflow rate (accretion rate times the jet or
-       * wind mass loading), so that it mixes with and is entrained by the
-       * ambient gas, and recouples */
-      double m_dot_wind = 0.;
-      if (jet_flag) {
-        m_dot_wind = bi->jet_mass_loading * bi->accretion_rate;
-      } else if (bi->f_accretion > 0.f) {
-        m_dot_wind =
-            bi->accretion_rate * (1.f - bi->f_accretion) / bi->f_accretion;
-      }
-      pj->chemistry_data.radius_stream = firehose_initial_stream_radius(
-          bi->galaxy_data.stellar_mass, bh_props->minimum_galaxy_stellar_mass,
-          bh_props->mass_to_solar_mass, bh_props->length_to_parsec * 1.e-3,
-          bh_props->rho_to_n_cgs, m_dot_wind, v_kick, bi->h, cosmo);
-      pj->chemistry_data.exchanged_mass = 0.f;
-
-      /* Crossing time for the escape-time recoupling (not for jets, which
-       * have their own criteria), over the launch kernel or the initial
-       * stream radius */
-      const float escape_length =
-          (bh_props->recouple_escape_length == 1 &&
-           pj->chemistry_data.radius_stream > 0.f)
-              ? pj->chemistry_data.radius_stream
-              : kernel_gamma * pj->h;
-      pj->feedback_data.escape_crossing_time =
-          (!jet_flag && v_kick > 0.f) ? escape_length * cosmo->a / v_kick
-                                      : 0.f;
-
-      /* Record the launch, for the optional recoupling log */
-      xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
-      xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
-      xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
-      xpj->feedback_data.bh_launch_time = cosmo->time;
-      xpj->feedback_data.bh_launch_type = jet_flag ? 1 : 2;
-
-      /* Count number of decouplings, also reset decoupling for jets */
-      if (jet_flag) {
-        if (bh_props->jet_decouple_time_factor > 0.f) {
-          pj->feedback_data.decoupling_delay_time =
-              dt + bh_props->jet_decouple_time_factor * t_H;
-        } else {
-          pj->feedback_data.decoupling_delay_time = 0.f;
+      /* A decoupled wind hit by the ADAF energy keeps its decoupling, stream
+       * and launch record: it is not relaunched */
+      if (!adaf_decoupled) {
+        float f_decouple = 0.f;
+        switch (bi->state) {
+          case BH_states_adaf:
+            f_decouple = bh_props->adaf_decouple_time_factor;
+            break;
+          case BH_states_quasar:
+            f_decouple = bh_props->quasar_decouple_time_factor;
+            break;
+          case BH_states_slim_disk:
+            f_decouple = bh_props->slim_disk_decouple_time_factor;
+            break;
         }
-        pj->feedback_data.number_of_times_decoupled += 100000;
-      } else {
-        pj->feedback_data.number_of_times_decoupled += 1000;
+
+        /* Hubble time in internal units */
+        const double t_H = cosmology_get_time_since_big_bang(cosmo, cosmo->a);
+
+        /* Set delay time to at least the time-step*/
+        pj->feedback_data.decoupling_delay_time = dt + f_decouple * t_H;
+        pj->decoupled = 1;
+        pj->feedback_data.jet_decoupled = jet_flag;
+
+        pj->feedback_data.decoupled_time = 0.f;
+
+        /* Give the wind a firehose stream radius, as for stellar winds, from
+         * the BH's wind mass outflow rate (accretion rate times the jet or
+         * wind mass loading), so that it mixes with and is entrained by the
+         * ambient gas, and recouples */
+        double m_dot_wind = 0.;
+        if (jet_flag) {
+          m_dot_wind = bi->jet_mass_loading * bi->accretion_rate;
+        } else if (bi->f_accretion > 0.f) {
+          m_dot_wind =
+              bi->accretion_rate * (1.f - bi->f_accretion) / bi->f_accretion;
+        }
+        pj->chemistry_data.radius_stream = firehose_initial_stream_radius(
+            bi->galaxy_data.stellar_mass, bh_props->minimum_galaxy_stellar_mass,
+            bh_props->mass_to_solar_mass, bh_props->length_to_parsec * 1.e-3,
+            bh_props->rho_to_n_cgs, m_dot_wind, v_kick, bi->h, cosmo);
+        pj->chemistry_data.exchanged_mass = 0.f;
+
+        /* Crossing time for the escape-time recoupling (not for jets, which
+         * have their own criteria), over the launch kernel or the initial
+         * stream radius */
+        const float escape_length =
+            (bh_props->recouple_escape_length == 1 &&
+             pj->chemistry_data.radius_stream > 0.f)
+                ? pj->chemistry_data.radius_stream
+                : kernel_gamma * pj->h;
+        pj->feedback_data.escape_crossing_time =
+            (!jet_flag && v_kick > 0.f) ? escape_length * cosmo->a / v_kick
+                                        : 0.f;
+
+        /* Record the launch, for the optional recoupling log */
+        xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
+        xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
+        xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
+        xpj->feedback_data.bh_launch_time = cosmo->time;
+        xpj->feedback_data.bh_launch_type = jet_flag ? 1 : 2;
+
+        /* Count number of decouplings, also reset decoupling for jets */
+        if (jet_flag) {
+          if (bh_props->jet_decouple_time_factor > 0.f) {
+            pj->feedback_data.decoupling_delay_time =
+                dt + bh_props->jet_decouple_time_factor * t_H;
+          } else {
+            pj->feedback_data.decoupling_delay_time = 0.f;
+          }
+          pj->feedback_data.number_of_times_decoupled += 100000;
+        } else {
+          pj->feedback_data.number_of_times_decoupled += 1000;
+        }
       }
     } else {  // norm == 0
       v_kick = 0.f;
