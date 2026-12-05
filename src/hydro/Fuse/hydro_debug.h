@@ -26,7 +26,7 @@
 
 __attribute__((always_inline)) INLINE static void hydro_debug_particle(
     const struct part *p, const struct xpart *xp) {
-  warning("[PID%lld] part:", p->id);
+  warning("[PID%lld] part: decoupled=%d", p->id, p->decoupled);
   warning(
       "[PID%lld] "
       "x=[%.6g, %.6g, %.6g], v=[%.3g, %.3g, %.3g], "

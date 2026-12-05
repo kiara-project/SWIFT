@@ -175,6 +175,36 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_gradient(
     error("Inhibited pj in interaction function!");
 #endif
 
+  /* Get r. */
+  const float r = sqrtf(r2);
+
+  /* Compute the kernel function and its derivative */
+  const float h_inv = 1.f / hi;
+  const float ui = r * h_inv;
+  float w, w_dx;
+  kernel_deval(ui, &w, &w_dx);
+
+  /* Density gradient (KIARA; as in MAGMA2 and SPHENIX, all neighbours
+   * count). Normalised by h^-(d+1) / rho_i in hydro_end_gradient. */
+  {
+    const float r_inv_rho = r ? 1.0f / r : 0.0f;
+    const float drho_ij = pi->rho - pj->rho;
+    const float w_dr = w_dx * r_inv_rho;
+    pi->rho_gradient[0] += pj->mass * drho_ij * dx[0] * w_dr;
+    pi->rho_gradient[1] += pj->mass * drho_ij * dx[1] * w_dr;
+    pi->rho_gradient[2] += pj->mass * drho_ij * dx[2] * w_dr;
+  }
+
+#ifdef SWIFT_HYDRO_DENSITY_CHECKS
+  pi->n_gradient += w;
+  pi->N_gradient++;
+#endif
+
+  /* KIARA: a coupled particle ignores decoupled (wind/jet) neighbours in its
+   * gradients, C-matrix, switches and limiter bounds, as in MAGMA2 (they
+   * exert no force on it); they still count towards its density and h. */
+  if (pj->decoupled && !pi->decoupled) return;
+
   /* Hottest neighbour (signal speed of the conduction coefficient's decay)
    * and most viscous neighbour (its cap). The sound speed comes from the
    * equation of state: the force sub-structure shares its storage with the
@@ -184,15 +214,6 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_gradient(
             gas_soundspeed_from_internal_energy(pj->rho, pj->u));
   pi->gradient.alpha_shock_max_ngb =
       fmaxf(pi->gradient.alpha_shock_max_ngb, pj->alpha_shock);
-
-  /* Get r. */
-  const float r = sqrtf(r2);
-
-  /* Compute the kernel function and its derivative */
-  const float h_inv = 1.f / hi;
-  const float ui = r * h_inv;
-  float w, w_dx;
-  kernel_deval(ui, &w, &w_dx);
 
   /* SPH estimate of the Laplacian of u (Brookshaw form, as SPHENIX), with
    * the linear part of the jump removed using the matrix gradient of u of
@@ -269,11 +290,6 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_gradient(
   pi->gradient.gradient_P[0] -= common_term * Pij * dx[0];
   pi->gradient.gradient_P[1] -= common_term * Pij * dx[1];
   pi->gradient.gradient_P[2] -= common_term * Pij * dx[2];
-
-#ifdef SWIFT_HYDRO_DENSITY_CHECKS
-  pi->n_gradient += w;
-  pi->N_gradient++;
-#endif
 }
 
 /**
@@ -300,6 +316,16 @@ __attribute__((always_inline)) INLINE static void runner_iact_gradient(
   if (pj->time_bin >= time_bin_inhibited)
     error("Inhibited pj in interaction function!");
 #endif
+
+  /* KIARA: pairs with a decoupled (wind/jet) particle are done as two
+   * non-symmetric interactions, which handle the decoupling. Both read only
+   * quantities from the previous loops, so the order does not matter. */
+  if (pi->decoupled || pj->decoupled) {
+    const float mdx[3] = {-dx[0], -dx[1], -dx[2]};
+    runner_iact_nonsym_gradient(r2, dx, hi, hj, pi, pj, a, H);
+    runner_iact_nonsym_gradient(r2, mdx, hj, hi, pj, pi, a, H);
+    return;
+  }
 
   /* Hottest neighbour (signal speed of the conduction coefficient's decay)
    * and most viscous neighbour (its cap). The sound speed comes from the
@@ -445,6 +471,18 @@ __attribute__((always_inline)) INLINE static void runner_iact_gradient(
   pj->gradient.gradient_P[1] -= common_term_j * Pij * dx[1];
   pj->gradient.gradient_P[2] -= common_term_j * Pij * dx[2];
 
+  /* Density gradients (KIARA; as in MAGMA2 and SPHENIX). Normalised by
+   * h^-(d+1) / rho in hydro_end_gradient. */
+  const float drho_ij = pi->rho - pj->rho;
+  const float wi_dr = wi_dx * r_inv;
+  const float wj_dr = wj_dx * r_inv;
+  pi->rho_gradient[0] += mj * drho_ij * dx[0] * wi_dr;
+  pi->rho_gradient[1] += mj * drho_ij * dx[1] * wi_dr;
+  pi->rho_gradient[2] += mj * drho_ij * dx[2] * wi_dr;
+  pj->rho_gradient[0] += mi * drho_ij * dx[0] * wj_dr;
+  pj->rho_gradient[1] += mi * drho_ij * dx[1] * wj_dr;
+  pj->rho_gradient[2] += mi * drho_ij * dx[2] * wj_dr;
+
 #ifdef SWIFT_HYDRO_DENSITY_CHECKS
   pi->n_gradient += wi;
   pj->n_gradient += wj;
@@ -528,6 +566,18 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
 
   /* Add Hubble flow */
   const float dvdr_Hubble = dvdr + a2_Hubble * r2;
+
+  /* KIARA: pairs with a decoupled (wind/jet) particle exert no force and no
+   * du/dt, and do not limit the time-step (as in MAGMA2); h_dt still counts
+   * every neighbour. */
+  if (pi->decoupled || pj->decoupled) {
+    pi->force.h_dt -= mj * dvdr * r_inv / rhoj * wi_dx * hi_inv * hid_inv;
+#ifdef SWIFT_HYDRO_DENSITY_CHECKS
+    pi->n_force += wi + wj;
+    pi->N_force++;
+#endif
+    return;
+  }
 
   /* De-dimensionalised distances (eq. 16, recall dx = xi - xj) */
   const float eta_i[3] = {dx[0] * hi_inv, dx[1] * hi_inv, dx[2] * hi_inv};
@@ -1117,6 +1167,21 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
 
   /* Add Hubble flow */
   const float dvdr_Hubble = dvdr + a2_Hubble * r2;
+
+  /* KIARA: pairs with a decoupled (wind/jet) particle exert no force and no
+   * du/dt, and do not limit the time-step (as in MAGMA2); h_dt still counts
+   * every neighbour. */
+  if (pi->decoupled || pj->decoupled) {
+    pi->force.h_dt -= mj * dvdr * r_inv / rhoj * wi_dx * hi_inv * hid_inv;
+    pj->force.h_dt -= mi * dvdr * r_inv / rhoi * wj_dx * hj_inv * hjd_inv;
+#ifdef SWIFT_HYDRO_DENSITY_CHECKS
+    pi->n_force += wi + wj;
+    pi->N_force++;
+    pj->n_force += wi + wj;
+    pj->N_force++;
+#endif
+    return;
+  }
 
   /* De-dimensionalised distances (eq. 16, recall dx = xi - xj) */
   const float eta_i[3] = {dx[0] * hi_inv, dx[1] * hi_inv, dx[2] * hi_inv};

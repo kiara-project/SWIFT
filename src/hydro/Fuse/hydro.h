@@ -491,6 +491,10 @@ __attribute__((always_inline)) INLINE static float hydro_compute_timestep(
     const struct part *p, const struct xpart *xp,
     const struct hydro_props *hydro_properties, const struct cosmology *cosmo) {
 
+  /* Decoupled (KIARA wind/jet) particles feel no hydro forces, so they are
+   * not limited by the Courant condition (as in MAGMA2) */
+  if (p->decoupled) return FLT_MAX;
+
   const float CFL_condition = hydro_properties->CFL_condition;
 
   /* Criterion based on acceleration (eq. 35) */
@@ -591,6 +595,11 @@ __attribute__((always_inline)) INLINE static void hydro_init_part(
   p->rho = 0.f;
   p->density.rho_dh = 0.f;
 
+#ifdef COOLING_KIARA
+  /* Init ncool at beginning of each hydro step (as in MAGMA2). */
+  p->cooling_data.ncool_this_step = 0;
+#endif
+
 #ifdef SWIFT_HYDRO_DENSITY_CHECKS
   p->N_density = 1; /* Self contribution */
   p->N_force = 0;
@@ -686,6 +695,7 @@ __attribute__((always_inline)) INLINE static void hydro_reset_gradient(
   for (int i = 0; i < 3; ++i) p->gradient.gradient_u[i] = 0.f;
   for (int i = 0; i < 3; ++i) p->gradient.gradient_P[i] = 0.f;
   p->gradient.shock_indicator = 0.f;
+  for (int i = 0; i < 3; ++i) p->rho_gradient[i] = 0.f;
 }
 
 /**
@@ -736,6 +746,10 @@ __attribute__((always_inline)) INLINE static void hydro_end_gradient(
         copysignf(p->mass * kernel_root, p->div_v_previous);
   p->gradient.shock_indicator *= h_inv_dim;
 
+  /* Finish the density gradient (KIARA; same normalisation as MAGMA2) */
+  const float rho_inv = 1.f / p->rho;
+  for (int i = 0; i < 3; ++i) p->rho_gradient[i] *= h_inv_dim * h_inv * rho_inv;
+
 #ifdef SWIFT_HYDRO_DENSITY_CHECKS
   p->n_gradient += kernel_root;
 #endif
@@ -770,6 +784,7 @@ __attribute__((always_inline)) INLINE static void hydro_part_has_no_neighbours(
   p->density.wcount = kernel_root * h_inv_dim;
   p->density.rho_dh = 0.f;
   p->density.wcount_dh = 0.f;
+  for (int i = 0; i < 3; ++i) p->rho_gradient[i] = 0.f;
 }
 
 /**
@@ -1153,8 +1168,14 @@ __attribute__((always_inline)) INLINE static void hydro_predict_extra(
 
   const float h_inv = 1.f / p->h;
 
-  /* Predict smoothing length */
-  const float w1 = p->force.h_dt * h_inv * dt_drift;
+  /* Predict smoothing length, never drifting below h_min (the floor the
+   * density loop also applies). A stale, large negative h_dt on a long step
+   * would otherwise shrink h towards zero and overflow the predicted rho. The
+   * density is scaled by the same factor, so rho h^3 is conserved. (As in
+   * our MAGMA2 and SPHENIX.) */
+  float w1 = p->force.h_dt * h_inv * dt_drift;
+  if (hydro_props->h_min > 0.f)
+    w1 = fmaxf(w1, fminf(logf(hydro_props->h_min * h_inv), 0.f));
   if (fabsf(w1) < 0.2f) {
     p->h *= approx_expf(w1); /* 4th order expansion of exp(w) */
   } else {
@@ -1354,6 +1375,20 @@ __attribute__((always_inline)) INLINE static void hydro_first_init_part(
   p->fallback_flags = fuse_fallback_inversion;
   p->laplace_u = 0.f;
   for (int i = 0; i < 3; ++i) p->gradient_u_prev[i] = 0.f;
+
+  /* KIARA: particles start coupled */
+  p->decoupled = 0;
+  for (int i = 0; i < 3; ++i) p->rho_gradient[i] = 0.f;
+
+#ifdef WITH_FOF_GALAXIES
+  /* Initialise FoF galaxy data */
+  p->galaxy_data.stellar_mass = 0.f;
+  p->galaxy_data.gas_mass = 0.f;
+  p->galaxy_data.specific_sfr = 0.f;
+  p->galaxy_data.sfr_radius = 0.f;
+  p->galaxy_data.centre_distance = 0.f;
+  p->galaxy_data.halo_mass = 0.f;
+#endif
 
   hydro_reset_acceleration(p);
   hydro_init_part(p, NULL);
