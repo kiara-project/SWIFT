@@ -243,6 +243,61 @@ black_hole_gas_is_adaf_decoupled_target(
 }
 
 /**
+ * @brief Feedback selection weight of a gas particle.
+ *
+ * With ObsidianAGN:feedback_weight_r0_softening > 0, the kernel weight times
+ * r0^2 / (r^2 + r0^2), which puts the feedback on the gas nearest the BH and
+ * only reaches further out when there is little eligible gas near it;
+ * otherwise the kernel weight.
+ *
+ * @param wi The kernel weight W(r/h).
+ * @param r2 Comoving square distance to the BH.
+ * @param grav_props The properties of the gravity scheme.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static float black_hole_feedback_weight(
+    const float wi, const float r2, const struct gravity_props *grav_props,
+    const struct black_holes_props *bh_props) {
+
+  if (bh_props->feedback_weight_r0_softening <= 0.f) return wi;
+  const float r0 = bh_props->feedback_weight_r0_softening *
+                   grav_props->epsilon_baryon_cur /
+                   kernel_gravity_softening_plummer_equivalent;
+  const float r02 = r0 * r0;
+  return wi * r02 / (r2 + r02);
+}
+
+/**
+ * @brief Weight of a gas particle in the whole-kernel ADAF energy sharing.
+ */
+__attribute__((always_inline)) INLINE static float black_hole_adaf_weight(
+    const float wi, const float r2, const struct gravity_props *grav_props,
+    const struct black_holes_props *bh_props) {
+
+  return bh_props->feedback_weight_adaf
+             ? black_hole_feedback_weight(wi, r2, grav_props, bh_props)
+             : wi;
+}
+
+/**
+ * @brief Normalised selection weight (Bernoulli probability per unit mass)
+ * of an eligible gas particle for jets, nibbling and wind kicks.
+ */
+__attribute__((always_inline)) INLINE static float
+black_hole_selection_weight(const struct bpart *bi, const float wi,
+                            const float r2,
+                            const struct gravity_props *grav_props,
+                            const struct black_holes_props *bh_props) {
+
+  if (bh_props->feedback_weight_r0_softening > 0.f)
+    return (bi->fb_sel_wt_sum > 0.f)
+               ? black_hole_feedback_weight(wi, r2, grav_props, bh_props) /
+                     bi->fb_sel_wt_sum
+               : 0.f;
+  return (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
+}
+
+/**
  * @brief Categorise gas temperature as hot/cold/neither for BH accretion.
  *
  * @param bi First particle (black hole).
@@ -355,13 +410,18 @@ runner_iact_nonsym_bh_gas_density(
 
   /* Gas eligible for feedback, as in black_hole_gas_is_eligible(), and
    * decoupled winds that get ADAF energy (diagnostics) */
-  if ((!pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
-       bi->galaxy_data.stellar_mass > 0.f &&
-       bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass) ||
-      black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props)) {
+  const int fb_eligible =
+      !pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
+      bi->galaxy_data.stellar_mass > 0.f &&
+      bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass;
+  if (fb_eligible || black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props)) {
     bi->fb_eligible_mass += mj;
-    bi->fb_eligible_wt_sum += mj * wi;
+    bi->fb_eligible_wt_sum +=
+        mj * black_hole_adaf_weight(wi, r2, grav_props, bh_props);
   }
+  if (fb_eligible)
+    bi->fb_sel_wt_sum +=
+        mj * black_hole_feedback_weight(wi, r2, grav_props, bh_props);
 
   /* Neighbour's (drifted) velocity in the frame of the black hole
    * (we don't include a Hubble term since we are interested in the
@@ -639,11 +699,14 @@ runner_iact_nonsym_bh_gas_repos(
  * @param bi The black hole.
  * @param pj The gas particle.
  * @param mj The mass of the gas particle after nibbling.
- * @param wi The kernel weight.
+ * @param wi The ADAF weight (black_hole_adaf_weight()).
  * @param cosmo The cosmological model.
  * @param bh_props The properties of the BH scheme.
  * @param floor_props The properties of the entropy floor.
  * @param ti_current Current integer time value (for random numbers).
+ * @param can_be_jet Can the particle be drawn for a jet?
+ * @param kernel_wt Its normalised jet selection weight
+ * (black_hole_selection_weight()).
  */
 __attribute__((always_inline)) INLINE static void
 black_holes_account_adaf_feedback(
@@ -651,7 +714,8 @@ black_holes_account_adaf_feedback(
     const struct cosmology *cosmo,
     const struct black_holes_props *bh_props,
     const struct entropy_floor_properties *floor_props,
-    const integertime_t ti_current, const int can_be_jet) {
+    const integertime_t ti_current, const int can_be_jet,
+    const float kernel_wt) {
 
   if (bi->fb_eligible_wt_sum <= 0.f || bi->fb_adaf_E_step <= 0.) return;
 
@@ -662,8 +726,6 @@ black_holes_account_adaf_feedback(
       bi->ngb_mass >= bh_props->jet_minimum_reservoir_mass &&
       pj->black_holes_data.jet_id < bi->id &&
       black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props) > 0.f) {
-    const float kernel_wt =
-        (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
     const float rand_jet = random_unit_interval_two_IDs(
         bi->id, pj->id, ti_current, random_number_BH_kick);
     if (rand_jet < bi->jet_mass_reservoir * kernel_wt) return;
@@ -777,13 +839,14 @@ runner_iact_nonsym_bh_gas_swallow(
         black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props)) {
       float wi;
       kernel_eval(sqrtf(r2) / hi, &wi);
+      const float w_adaf = black_hole_adaf_weight(wi, r2, grav_props, bh_props);
       const float mj = hydro_get_mass(pj);
-      const float adaf_wt = mj * wi;
+      const float adaf_wt = mj * w_adaf;
       bi->adaf_wt_sum += adaf_wt;
       bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
-      black_holes_account_adaf_feedback(bi, pj, mj, wi, cosmo, bh_props,
+      black_holes_account_adaf_feedback(bi, pj, mj, w_adaf, cosmo, bh_props,
                                         floor_props, ti_current,
-                                        /*can_be_jet=*/0);
+                                        /*can_be_jet=*/0, /*kernel_wt=*/0.f);
     }
     return;
   }
@@ -809,9 +872,11 @@ runner_iact_nonsym_bh_gas_swallow(
   const float pj_mass_orig = mj;
   const float nibbled_mass = f_accretion * pj_mass_orig;
 
-  /* Normalize the weights */
+  /* Normalize the weights (feedback_weight_r0_softening: over the eligible
+   * gas, with the r0^2/(r^2+r0^2) factor) */
   const float kernel_wt =
-      (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
+      black_hole_selection_weight(bi, wi, r2, grav_props, bh_props);
+  const float w_adaf = black_hole_adaf_weight(wi, r2, grav_props, bh_props);
 
   /* Radiation was already accounted for in bi->subgrid_mass
    * so if is is bigger than bi->mass we can simply
@@ -928,16 +993,16 @@ runner_iact_nonsym_bh_gas_swallow(
   if (bi->state == BH_states_adaf) {
     /* Zero mass loading implies entire kernel heating */
     if (bh_props->adaf_wind_mass_loading == 0.f) {
-      const float adaf_wt = new_gas_mass * wi;
+      const float adaf_wt = new_gas_mass * w_adaf;
       bi->adaf_wt_sum += adaf_wt;
 
       /* Normalized later */
       bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
 
       /* Where this energy goes (diagnostics) */
-      black_holes_account_adaf_feedback(bi, pj, new_gas_mass, wi, cosmo,
+      black_holes_account_adaf_feedback(bi, pj, new_gas_mass, w_adaf, cosmo,
                                         bh_props, floor_props, ti_current,
-                                        /*can_be_jet=*/1);
+                                        /*can_be_jet=*/1, kernel_wt);
     } else {
       /* --- The entire kernel is NOT heated here ---- */
 
@@ -960,7 +1025,7 @@ runner_iact_nonsym_bh_gas_swallow(
 
             /* New normalization for ADAF heating. Use new gas mass since that
              * is what is in the feedback loop. */
-            const float adaf_wt = new_gas_mass * wi;
+            const float adaf_wt = new_gas_mass * w_adaf;
             bi->adaf_wt_sum += adaf_wt;
             /* Will be normalized at the end when reducing the reservoir */
             bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
@@ -1408,8 +1473,9 @@ runner_iact_nonsym_bh_gas_feedback(
    */
   if (adaf_heat_flag && !jet_flag) {
 
-    float wj;
-    kernel_eval(sqrtf(r2) / hi, &wj);
+    float wk;
+    kernel_eval(sqrtf(r2) / hi, &wk);
+    const float wj = black_hole_adaf_weight(wk, r2, grav_props, bh_props);
 
     /* compute kernel weights */
     const float mj = hydro_get_mass(pj);

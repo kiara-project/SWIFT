@@ -952,6 +952,7 @@ __attribute__((always_inline)) INLINE static void black_holes_init_bpart(
   bp->kernel_wt_sum = 0.f;
   bp->fb_eligible_mass = 0.f;
   bp->fb_eligible_wt_sum = 0.f;
+  bp->fb_sel_wt_sum = 0.f;
   bp->kernel_max_potential = -FLT_MAX;
 
   /* update the reservoir */

@@ -339,6 +339,8 @@ ObsidianAGN:
   adaf_kick_all_gas:                    1                # 1 = kick all eligible kernel gas (not only ISM) and heat it with the energy above the kick cap
   adaf_heat_decoupled_gas:              0                # 1 = decoupled (non-jet) winds in the kernel also get their ADAF share, keeping their decoupling
   recouple_bound_kernel_winds:          0                # 1 = decoupled (non-jet) winds that cannot climb out of a BH kernel recouple
+  feedback_weight_r0_softening:         0                # > 0: BH feedback selection weight W r0^2/(r^2+r0^2) (r0 in softenings), normalised over eligible gas
+  feedback_weight_adaf:                 0                # 1 = the whole-kernel ADAF energy is shared with the same weight
   adaf_decouple_time_factor:            0.0  
   quasar_coupling:                      0.2            # How much of the energy couples to the medium. <1
   quasar_wind_momentum_flux:            20.0            # This number times L/c for momentum loading.

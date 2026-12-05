@@ -379,6 +379,14 @@ struct black_holes_props {
    * for the other gas, but keep their decoupling (they are not relaunched) */
   int adaf_heat_decoupled_gas;
 
+  /*! Feedback selection weight W(r/h) r0^2 / (r^2 + r0^2), with r0 this many
+   * (Plummer-equivalent) baryon softening lengths, normalised over the
+   * eligible gas only (0: plain W(r/h) over all kernel gas) */
+  float feedback_weight_r0_softening;
+
+  /*! 1 = the whole-kernel ADAF energy is shared with the same weight */
+  int feedback_weight_adaf;
+
   /*! 1 = decoupled (non-jet) winds in a BH kernel that cannot climb out of
    * it (kinetic energy relative to the BH below the potential difference to
    * the kernel edge) recouple */
@@ -1565,6 +1573,17 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
   bp->adaf_heat_decoupled_gas = parser_get_opt_param_int(
       params, "ObsidianAGN:adaf_heat_decoupled_gas", 0);
 
+  bp->feedback_weight_r0_softening = parser_get_opt_param_float(
+      params, "ObsidianAGN:feedback_weight_r0_softening", 0.f);
+  if (bp->feedback_weight_r0_softening < 0.f) {
+    error("feedback_weight_r0_softening must be >= 0.");
+  }
+  bp->feedback_weight_adaf =
+      parser_get_opt_param_int(params, "ObsidianAGN:feedback_weight_adaf", 0);
+  if (bp->feedback_weight_adaf && bp->feedback_weight_r0_softening <= 0.f) {
+    error("feedback_weight_adaf needs feedback_weight_r0_softening > 0.");
+  }
+
   bp->recouple_bound_kernel_winds = parser_get_opt_param_int(
       params, "ObsidianAGN:recouple_bound_kernel_winds", 0);
 
@@ -1997,6 +2016,12 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       message("Black hole torque accretion uses cold gas within %g softening "
               "lengths",
               bp->torque_accretion_max_radius_softening);
+    }
+    if (bp->feedback_weight_r0_softening > 0.f) {
+      message("Black hole feedback selection weight W r0^2/(r^2+r0^2), r0 = "
+              "%g softening lengths, over eligible gas%s",
+              bp->feedback_weight_r0_softening,
+              bp->feedback_weight_adaf ? " (also the ADAF energy)" : "");
     }
     message("Black hole jet recouple factor is %g", f_jet_recouple);
     message("Black hole quasar radiative efficiency is %g", bp->epsilon_r);

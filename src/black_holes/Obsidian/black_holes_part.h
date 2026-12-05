@@ -204,6 +204,10 @@ struct bpart {
   float fb_eligible_mass;
   float fb_eligible_wt_sum;
 
+  /*! sum(mi * wi) over the gas eligible for feedback, with the feedback
+   * selection weight (feedback_weight_r0_softening) */
+  float fb_sel_wt_sum;
+
   /*! Highest (comoving) gravitational potential of the gas in the kernel,
    * about that at the kernel edge (recouple_bound_kernel_winds) */
   float kernel_max_potential;
