@@ -325,8 +325,18 @@ static INLINE void viscosity_init(struct swift_params *params,
   /* Automatic limiter cut-off: the paper's prescription in SWIFT's h
    * convention (kernel support = kernel_gamma * h, the paper uses 2 h) */
   if (viscosity->eta_crit < 0.f) {
-    const float eta_neighbours =
-        parser_get_param_float(params, "SPH:resolution_eta");
+    /* SPH:resolution_eta, or derived from SPH:target_neighbours as in
+     * hydro_props_init() (KIARA parameter files give the neighbour number) */
+    float eta_neighbours =
+        parser_get_opt_param_float(params, "SPH:resolution_eta", 0.f);
+    if (eta_neighbours <= 0.f) {
+      const float target_neighbours =
+          parser_get_opt_param_float(params, "SPH:target_neighbours", 0.f);
+      if (target_neighbours <= 0.f)
+        error("Set SPH:resolution_eta or SPH:target_neighbours.");
+      eta_neighbours =
+          powf(target_neighbours / kernel_norm, hydro_dimension_inv);
+    }
     viscosity->eta_crit = 1.f / eta_neighbours;
   }
 
