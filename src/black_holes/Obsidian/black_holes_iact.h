@@ -708,7 +708,9 @@ black_holes_jet_heating_energy(const struct bpart *bi, const double u_init,
  * @brief Split of the ADAF energy of a jet particle with
  * adaf_energy_to_jet_particles: it first pays for the jet heating, then adds
  * to the jet kick in energy up to the ADAF kick speed cap, then heats the
- * particle up to the ADAF temperature cap; the rest is lost.
+ * particle up to the ADAF temperature cap; the rest is lost. With
+ * adaf_energy_to_jet_particles 2 all of the rest adds to the jet kick, with
+ * no speed cap, so nothing is lost.
  *
  * @param bi The black hole.
  * @param E ADAF energy of this particle.
@@ -731,7 +733,8 @@ black_holes_adaf_energy_on_jet_particle(
   *E_paid = fmin(E, dE_jet);
   const double E_rest = E - *E_paid;
   double v = sqrt(2. * E_rest / mj);
-  if (bh_props->adaf_wind_speed != 0.f)
+  if (bh_props->adaf_wind_speed != 0.f &&
+      bh_props->adaf_energy_to_jet_particles != 2)
     v = fmin(v, fabs(bh_props->adaf_wind_speed));
   *v_add = v;
   const double E_left = fmax(E_rest - 0.5 * mj * v * v, 0.);
