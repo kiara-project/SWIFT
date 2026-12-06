@@ -343,6 +343,7 @@ ObsidianAGN:
   feedback_weight_r0_softening:         0                # > 0: BH feedback selection weight W r0^2/(r^2+r0^2) (r0 in softenings), normalised over eligible gas
   feedback_weight_adaf:                 0                # 1 = the whole-kernel ADAF energy is shared with the same weight
   adaf_energy_to_jet_particles:         0                # 1 = jet particles get their ADAF energy: pays for the jet heating, then adds to the jet kick, then heats; 2 = the rest all adds to the jet kick, uncapped
+  adaf_heat_first:                      0                # 1 = whole-kernel ADAF gas is first heated up to the ADAF temperature cap, then kicked with the rest (needs adaf_wind_speed_km_s < 0); 0 = kick first, heat with what is above the kick cap
   adaf_decouple_time_factor:            0.0  
   quasar_coupling:                      0.2            # How much of the energy couples to the medium. <1
   quasar_wind_momentum_flux:            20.0            # This number times L/c for momentum loading.

@@ -399,6 +399,11 @@ struct black_holes_props {
    * 2 = as 1 but all the rest adds to the jet kick, with no speed cap */
   int adaf_energy_to_jet_particles;
 
+  /*! ADAF (whole-kernel mode): 1 = each particle's share first heats it up to
+   * the ADAF temperature cap, and only the rest kicks it (up to the ADAF
+   * kick speed cap); 0 = kick first, then heat with what is above the cap */
+  int adaf_heat_first;
+
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
    * share is always a MAD) */
@@ -1600,9 +1605,16 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       bp->adaf_energy_to_jet_particles > 2)
     error("adaf_energy_to_jet_particles must be 0, 1 or 2.");
 
+  bp->adaf_heat_first =
+      parser_get_opt_param_int(params, "ObsidianAGN:adaf_heat_first", 0);
+
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);
   bp->adaf_wind_speed *= bp->kms_to_internal;
+  if (bp->adaf_heat_first && bp->adaf_wind_speed >= 0.f)
+    error(
+        "adaf_heat_first needs adaf_wind_speed_km_s < 0 (kick speed from the "
+        "energy left after heating, with |value| as the cap).");
 
   bp->adaf_wind_min_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_min_speed_km_s", 0.f);

@@ -894,6 +894,42 @@ black_holes_account_adaf_feedback(
       pj->sf_data.SFR > 0.f;
 #endif
 
+  /* adaf_heat_first: heat up to the temperature cap, then kick with the rest
+   * (see runner_iact_nonsym_bh_gas_feedback()) */
+  if (bh_props->adaf_heat_first) {
+    const double T_max =
+        (bh_props->adaf_maximum_temperature > 0.f)
+            ? bh_props->adaf_maximum_temperature
+            : fabs(bh_props->adaf_maximum_temperature) * bi->virial_temperature;
+    const double u_max = T_max * bh_props->temp_to_u_factor;
+    const double E_h = fmin(E, fmax((u_max - u_init) * mj, 0.));
+    bi->fb_adaf_E_heat += E_h;
+    if (E_h > 0.) bi->fb_adaf_M_heat += mj;
+    const double E_rest = E - E_h;
+    if (E_rest <= 0.) return;
+    const float rand_adaf_kick = random_unit_interval_two_IDs(
+        bi->id, pj->id, ti_current, random_number_BH_feedback);
+    if ((bh_props->adaf_kick_all_gas || is_ism) &&
+        bh_props->adaf_kick_factor > rand_adaf_kick) {
+      const double v_kick =
+          fmin(sqrt(2. * E_rest / mj), fabs(bh_props->adaf_wind_speed));
+      const float v_min = bh_props->adaf_wind_min_speed;
+      if (v_min > 0.f && v_kick < v_min) {
+        bi->fb_adaf_E_kick += E_rest;
+        bi->fb_adaf_M_kick += mj * (v_kick * v_kick) / (v_min * v_min);
+      } else {
+        const double E_kick = 0.5 * mj * v_kick * v_kick;
+        bi->fb_adaf_E_kick += E_kick;
+        bi->fb_adaf_M_kick += mj;
+        bi->fb_adaf_E_lost_vcap += E_rest - E_kick;
+      }
+    } else {
+      /* Not kicked: what the cap left is not used */
+      bi->fb_adaf_E_lost_Tcap += E_rest;
+    }
+    return;
+  }
+
   double E_heat = E;
   if (bh_props->adaf_kick_all_gas || is_ism) {
     const float rand_adaf_kick = random_unit_interval_two_IDs(
@@ -1647,6 +1683,19 @@ runner_iact_nonsym_bh_gas_feedback(
     /* Heat and/or kick the particle */
     if (E_inject > 0.f) {
 
+      /* adaf_heat_first: the share first heats the particle up to the
+       * temperature cap; only the rest is available for the kick */
+      double E_kick_avail = E_inject;
+      if (bh_props->adaf_heat_first) {
+        const double T_max_hf =
+            (bh_props->adaf_maximum_temperature > 0.f)
+                ? bh_props->adaf_maximum_temperature
+                : fabs(bh_props->adaf_maximum_temperature) * T_vir;
+        const double u_max_hf = T_max_hf * bh_props->temp_to_u_factor;
+        E_heat = fmin(E_inject, fmax((u_max_hf - u_init) * mj, 0.));
+        E_kick_avail = E_inject - E_heat;
+      }
+
 #if COOLING_GRACKLE_MODE >= 2
       /* subgrid_temp == 0 flags gas that is not in the subgrid ISM */
       if (bh_props->adaf_kick_all_gas || pj->cooling_data.subgrid_temp > 0.f) {
@@ -1673,19 +1722,23 @@ runner_iact_nonsym_bh_gas_feedback(
             bi->id, pj->id, ti_current, random_number_BH_feedback);
 
         /* If kicking, set wind speed using the available energy */
-        if (bh_props->adaf_kick_factor > rand_adaf_kick) {
+        if (bh_props->adaf_kick_factor > rand_adaf_kick &&
+            E_kick_avail > 0.) {
 
           /* Compute kick velocity */
           if (bh_props->adaf_wind_speed < 0.f) {
-            v_kick =
-                fmin(sqrt(2. * E_inject / mj), fabs(bh_props->adaf_wind_speed));
+            v_kick = fmin(sqrt(2. * E_kick_avail / mj),
+                          fabs(bh_props->adaf_wind_speed));
           }
 
           /* Energy left above the kick speed cap: heats the particle with
-           * adaf_kick_all_gas, otherwise it is not used */
-          E_heat = bh_props->adaf_kick_all_gas
-                       ? fmax(E_inject - 0.5 * mj * v_kick * v_kick, 0.)
-                       : 0.;
+           * adaf_kick_all_gas, otherwise it is not used (with
+           * adaf_heat_first the heating is already set, and what is above
+           * the kick cap is not used) */
+          if (!bh_props->adaf_heat_first)
+            E_heat = bh_props->adaf_kick_all_gas
+                         ? fmax(E_inject - 0.5 * mj * v_kick * v_kick, 0.)
+                         : 0.;
 
           /* Later will apply velocity as if it was flagged to swallow */
           adaf_kick_flag = 1;
