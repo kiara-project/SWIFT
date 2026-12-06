@@ -262,6 +262,10 @@ struct feedback_props {
   /*! The minimum galaxy stellar mass in internal units */
   float minimum_galaxy_stellar_mass;
 
+  /*! The minimum galaxy stellar mass for the wind speed only, in internal
+   * units (default minimum_galaxy_stellar_mass) */
+  float minimum_galaxy_stellar_mass_vwind;
+
   /*! Direction to launch wind: 0=random, 1=v x a, 2=outwards */
   float kick_direction_flag;
 

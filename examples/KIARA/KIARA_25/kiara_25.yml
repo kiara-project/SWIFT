@@ -249,6 +249,7 @@ KIARAFeedback:
   cold_wind_temperature_K:              8000            #
   hot_wind_temperature_K:               8000            # converted to K from erg/g released by 1 SN per ~100Mo
   minimum_galaxy_stellar_mass_Msun:     32 mgas       # Floor for M* in the FIRE wind formula (Msun, or '<x> mgas'; 5.8e8 Msun at the calibration resolution)
+  minimum_galaxy_stellar_mass_vwind_Msun: 32 mgas     # Floor for M* in the wind speed only (optional, default minimum_galaxy_stellar_mass_Msun; must be > 0)
   wind_decouple_time_factor:            0.1            # fraction of Hubble time at launch to decouple (max)
   recouple_ism_density_nH_cgs:          0.1            # ISM threshold density for purposes of recoupling (cgs)
   recouple_density_factor:              0.001            # Factor below recouple_ism_density_cgs at which to recouple

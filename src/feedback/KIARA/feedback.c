@@ -1877,6 +1877,21 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun",
       fp->solar_mass_to_mass);
 
+  /* Floor for the wind speed only (the mass loading keeps the floor above);
+   * same as minimum_galaxy_stellar_mass_Msun unless given */
+  if (parser_does_param_exist(
+          params, "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun")) {
+    fp->minimum_galaxy_stellar_mass_vwind = parser_get_param_mass(
+        params, "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun",
+        fp->solar_mass_to_mass);
+    if (fp->minimum_galaxy_stellar_mass_vwind == 0.f)
+      error(
+          "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun must be > 0 "
+          "(stars outside galaxies would get no wind speed).");
+  } else {
+    fp->minimum_galaxy_stellar_mass_vwind = fp->minimum_galaxy_stellar_mass;
+  }
+
   fp->kick_direction_flag = parser_get_opt_param_double(
       params, "KIARAFeedback:kick_direction_flag", 1);
 
@@ -2139,6 +2154,14 @@ void feedback_props_resolve_gas_mass(struct feedback_props *fp,
                                      const double m_gas) {
   parser_mass_resolve(&fp->minimum_galaxy_stellar_mass, m_gas,
                       "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
+  parser_mass_resolve(&fp->minimum_galaxy_stellar_mass_vwind, m_gas,
+                      "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun");
+  if (engine_rank == 0)
+    message(
+        "Feedback M* floor: %g Msun for the mass loading, %g Msun for the "
+        "wind speed",
+        fp->minimum_galaxy_stellar_mass * fp->mass_to_solar_mass,
+        fp->minimum_galaxy_stellar_mass_vwind * fp->mass_to_solar_mass);
 }
 
 void feedback_struct_dump(const struct feedback_props *feedback, FILE *stream) {

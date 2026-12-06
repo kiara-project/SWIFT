@@ -533,7 +533,7 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_spart(
  * random scatter and an optional high-redshift suppression.
  *
  * @param galaxy_stellar_mass Host galaxy stellar mass (internal units),
- * floored at minimum_galaxy_stellar_mass.
+ * floored at minimum_galaxy_stellar_mass_vwind.
  * @param sp_id ID of the launching #spart (seeds the random scatter).
  * @param cosmo The cosmological model.
  * @param fb_props Properties of the feedback scheme.
@@ -551,8 +551,8 @@ feedback_compute_kick_velocity(const float galaxy_stellar_mass,
   /* Compute galaxy mass. This is done in the RUNNER files. */
   float galaxy_stellar_mass_Msun =
       galaxy_stellar_mass;  // in code units for now
-  if (galaxy_stellar_mass_Msun < fb_props->minimum_galaxy_stellar_mass) {
-    galaxy_stellar_mass_Msun = fb_props->minimum_galaxy_stellar_mass;
+  if (galaxy_stellar_mass_Msun < fb_props->minimum_galaxy_stellar_mass_vwind) {
+    galaxy_stellar_mass_Msun = fb_props->minimum_galaxy_stellar_mass_vwind;
   }
   galaxy_stellar_mass_Msun *= fb_props->mass_to_solar_mass;  // convert to Msun
 
