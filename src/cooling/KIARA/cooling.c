@@ -359,6 +359,16 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
       "velocity dispersion)",
       cooling->dust_coagulation, cooling->dust_shattering,
       cooling->dust_grain_density, cooling->dust_collision_velocity_cap);
+  message("Dust grain collisions in %s, grain velocities from %s",
+          cooling->dust_collision_phases == 1
+              ? "the cold and warm phases of the subgrid ISM"
+              : "the cold phase of the subgrid ISM",
+          cooling->dust_grain_velocity_model == 1 ? "Hirashita & Aoyama (2019)"
+                                                  : "Li et al. (2021)");
+  if (cooling->dust_grain_velocity_model == 1)
+    message("Grain velocity Mach numbers: %g (cold phase), %g (warm ISM)",
+            cooling->dust_grain_velocity_mach_cold,
+            cooling->dust_grain_velocity_mach_warm);
 #endif
   message("Thermal time = %g", cooling->thermal_time);
   message("Specific Heating Rates flag = %i",
@@ -2248,22 +2258,126 @@ static inline double cooling_splitmix64_unit(uint64_t *state) {
 }
 
 /**
+ * @brief Grain-grain collisions in one phase of the gas: draws the velocities
+ * of the bins and evolves both materials' bins over the time spent there.
+ *
+ * @param cooling The #cooling_function_data used in the run.
+ * @param grid The grain-size grid.
+ * @param rows The bins (fractions of the particle's dust mass), updated.
+ * @param rho_cgs Density of the phase (g/cm^3).
+ * @param c_s Sound speed of the phase (cm/s).
+ * @param n_H Hydrogen number density of the phase (cm^-3).
+ * @param temperature Temperature of the phase (K).
+ * @param mach Mach number of the Hirashita & Aoyama velocities in the phase.
+ * @param dust_to_gas Dust-to-gas mass ratio, the same in every phase.
+ * @param sigma_max Cap on the grain velocity dispersion (cm/s).
+ * @param dt_s Time spent in the phase (s).
+ * @param rng_state The particle's random stream for this step.
+ * @param p The particle, for the error message.
+ */
+static void cooling_dust_collisions_in_phase(
+    const struct cooling_function_data *restrict cooling,
+    const struct kiara_dust_collision_grid *grid,
+    float rows[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS], const double rho_cgs,
+    const double c_s, const double n_H, const double temperature,
+    const double mach, const double dust_to_gas, const double sigma_max,
+    const double dt_s, uint64_t *rng_state, const struct part *restrict p) {
+
+  /* Velocity dispersion of the grains in each bin (cm/s), at most the cap
+   * times the velocity dispersion of the gas across the kernel: the grains
+   * are dragged by the gas turbulence, so they do not move faster than it */
+  double sigma[KIARA_DUST_N_BINS];
+  for (int i = 0; i < KIARA_DUST_N_BINS; i++) {
+    const double sigma_gr =
+        cooling->dust_grain_velocity_model == 1
+            ? kiara_dust_collision_velocity_ha19(grid->radius[i], n_H,
+                                                 temperature, mach,
+                                                 cooling->dust_grain_density)
+            : kiara_dust_collision_velocity_dispersion(
+                  grid->radius[i], rho_cgs, c_s, cooling->dust_grain_density);
+    sigma[i] = fmin(sigma_gr, sigma_max) / sqrt(3.);
+  }
+  const double rho_dust_cgs = dust_to_gas * rho_cgs;
+
+  struct kiara_dust_collision_operator op, shattering;
+  for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++) {
+    double row[KIARA_DUST_N_BINS], sum = 0.;
+    for (int i = 0; i < KIARA_DUST_N_BINS; i++) {
+      row[i] = rows[m][i];
+      sum += row[i];
+    }
+    if (!(sum > 0.)) continue;
+
+    /* Gaussian velocity components (Box-Muller, both outputs of each pair) */
+    double velocity[KIARA_DUST_N_BINS][3];
+    double *v_flat = &velocity[0][0];
+    for (int n = 0; n < 3 * KIARA_DUST_N_BINS; n += 2) {
+      const double u1 = 1. - cooling_splitmix64_unit(rng_state); /* (0,1] */
+      const double u2 = cooling_splitmix64_unit(rng_state);
+      const double rad = sqrt(-2. * log(u1));
+      const double ang = 2. * M_PI * u2;
+      v_flat[n] = sigma[n / 3] * rad * cos(ang);
+      if (n + 1 < 3 * KIARA_DUST_N_BINS)
+        v_flat[n + 1] = sigma[(n + 1) / 3] * rad * sin(ang);
+    }
+
+    /* Collision kernels and products; where both apply to a pair (never,
+     * with the default thresholds) the products are rate-weighted */
+    const enum kiara_dust_material material = (enum kiara_dust_material)m;
+    if (cooling->dust_coagulation)
+      kiara_dust_coagulation_operator_init(
+          &op, grid, cooling->dust_grain_density, material, velocity);
+    else
+      memset(&op, 0, sizeof(op));
+    if (cooling->dust_shattering) {
+      kiara_dust_shattering_operator_init(
+          &shattering, grid, cooling->dust_grain_density, material, velocity);
+      for (int i = 0; i < KIARA_DUST_N_BINS; i++)
+        for (int j = i; j < KIARA_DUST_N_BINS; j++) {
+          const double rate = op.kernel[i][j] + shattering.kernel[i][j];
+          if (rate == 0.) continue;
+          const double w = shattering.kernel[i][j] / rate;
+          for (int k = 0; k < KIARA_DUST_N_BINS; k++)
+            op.product[i][j][k] = (1. - w) * op.product[i][j][k] +
+                                  w * shattering.product[i][j][k];
+          op.kernel[i][j] = rate;
+        }
+    }
+
+    if (!kiara_dust_collision_evolve(grid, &op, rho_dust_cgs, dt_s, row))
+      error(
+          "Dust collisions failed for particle %lld (rho=%g g/cm^3, c_s=%g "
+          "cm/s, dust/gas=%g, dt=%g s)",
+          p->id, rho_cgs, c_s, dust_to_gas, dt_s);
+    for (int i = 0; i < KIARA_DUST_N_BINS; i++) rows[m][i] = row[i];
+  }
+}
+
+/**
  * @brief Grain-grain collisions, coagulation and shattering, between the
  * size bins (Li et al. 2021, section 2.5.3).
  *
- * Grains are coupled to the turbulence of the gas, the turbulent velocity at
- * the Jeans length following Larson's law (Li Eq. 15). Each bin gets a random
- * velocity per step, with Gaussian components of dispersion sigma_gr/sqrt(3);
- * pairs below the coagulation threshold of Hirashita & Yan (2009, Eq. 8)
- * stick, pairs above 2 km/s shatter (Hirashita & Yan 2009, section 2.3).
- * Grains only collide with grains of their own material. The collisions
- * conserve each material's dust mass, so they only change the bins.
+ * Grains are coupled to the turbulence of the gas. Their velocity dispersion
+ * is either Li et al.'s (Eq. 15: Larson's law up to the Jeans length;
+ * KIARACooling:dust_grain_velocity_model 0) or Hirashita & Aoyama's (2019,
+ * Eq. 18: a Kolmogorov cascade with largest eddies at Mach number M; model
+ * 1). Each bin gets a random velocity per step, with Gaussian components of
+ * dispersion sigma_gr/sqrt(3); pairs below the coagulation threshold of
+ * Hirashita & Yan (2009, Eq. 8) stick, pairs above 2 km/s shatter (Hirashita
+ * & Yan 2009, section 2.3). Grains only collide with grains of their own
+ * material. The collisions conserve each material's dust mass, so they only
+ * change the bins.
  *
  * The collisions only happen in the ISM, above the density threshold of the
  * subgrid ISM, and the grain velocities are capped at
  * KIARACooling:dust_collision_velocity_cap times the velocity dispersion of
- * the gas across the kernel. In the subgrid ISM they happen in the cold phase,
- * at the density and temperature crackle uses.
+ * the gas across the kernel. In the subgrid ISM, with
+ * KIARACooling:dust_collision_phases 0 they happen in the cold phase, at the
+ * density and temperature crackle uses. With 1 the dust spends the cold mass
+ * fraction f_c of the step in the cold phase and the rest in the warm phase,
+ * on the warm-ISM equation of state in pressure balance with the clouds
+ * (rho_w u_w = rho u), as grains cycling between the phases would; the
+ * dust-to-gas ratio is the same in both.
  *
  * @param phys_const The physical constants in internal units.
  * @param us The internal system of units.
@@ -2290,28 +2404,77 @@ static void cooling_dust_collisions(
   /* Only in the ISM: gas above the density threshold of the subgrid ISM
    * (Li et al.'s turbulent cascade up to the Jeans length does not hold for
    * the kpc Jeans lengths of diffuse gas) */
-  if (!(warm_ISM_temperature(p, cooling, phys_const, cosmo) > 0.f)) return;
+  const float T_warm_ISM = warm_ISM_temperature(p, cooling, phys_const, cosmo);
+  if (!(T_warm_ISM > 0.f)) return;
 
-  /* The phase the grains are in: the cold phase of star-forming gas */
-  double rho, u;
+  /* The phases the grains are in: their density, specific energy and
+   * temperature (internal units), and the fraction of the step spent there */
+  int n_phases = 0;
+  double phase_rho[2], phase_u[2], phase_T[2], phase_mach[2], phase_time[2];
   if (p->cooling_data.subgrid_temp > 0.f &&
       p->cooling_data.subgrid_fcold > 1.e-6f) {
-    rho = cooling_get_subgrid_density(p, xp);
-    u = cooling_convert_temp_to_u(p->cooling_data.subgrid_temp,
-                                  xp->cooling_data.e_frac, cooling, p, xp);
+    /* The cold clouds of star-forming gas */
+    const double f_cold =
+        cooling->dust_collision_phases == 1
+            ? fmin(fmax((double)p->cooling_data.subgrid_fcold, 0.), 1.)
+            : 1.;
+    phase_rho[0] = cooling_get_subgrid_density(p, xp);
+    phase_u[0] = cooling_convert_temp_to_u(
+        p->cooling_data.subgrid_temp, xp->cooling_data.e_frac, cooling, p, xp);
+    phase_T[0] = p->cooling_data.subgrid_temp;
+    phase_mach[0] = cooling->dust_grain_velocity_mach_cold;
+    phase_time[0] = f_cold;
+    n_phases = 1;
+    if (f_cold < 1.) {
+      /* The warm phase around them, on the warm-ISM equation of state */
+      const double u_warm =
+          cooling_convert_warm_ISM_temp_to_u(T_warm_ISM, cooling, p);
+      phase_rho[1] = hydro_get_physical_density(p, cosmo) *
+                     hydro_get_physical_internal_energy(p, xp, cosmo) / u_warm;
+      phase_u[1] = u_warm;
+      phase_T[1] = T_warm_ISM;
+      phase_mach[1] = cooling->dust_grain_velocity_mach_warm;
+      phase_time[1] = 1. - f_cold;
+      n_phases = 2;
+    }
   } else {
-    rho = hydro_get_physical_density(p, cosmo);
-    u = hydro_get_physical_internal_energy(p, xp, cosmo);
+    /* ISM gas without a cold phase */
+    phase_rho[0] = hydro_get_physical_density(p, cosmo);
+    phase_u[0] = hydro_get_physical_internal_energy(p, xp, cosmo);
+    phase_T[0] = cooling_convert_u_to_particle_temp(phase_u[0], cooling, p, xp);
+    phase_mach[0] = cooling->dust_grain_velocity_mach_warm;
+    phase_time[0] = 1.;
+    n_phases = 1;
   }
-  const double rho_cgs =
-      rho * units_cgs_conversion_factor(us, UNIT_CONV_DENSITY);
-  const double c_s =
-      sqrt(hydro_gamma * hydro_gamma_minus_one * u *
-           units_cgs_conversion_factor(us, UNIT_CONV_ENERGY_PER_UNIT_MASS));
-  const double rho_dust_cgs = dust / mass_p * rho_cgs;
+
+  /* The phases in cgs, keeping those where the grain velocities can be
+   * computed */
+  const double hydrogen_fraction =
+      chemistry_get_metal_mass_fraction_for_cooling(p)[chemistry_element_H];
+  const double proton_mass_cgs =
+      phys_const->const_proton_mass *
+      units_cgs_conversion_factor(us, UNIT_CONV_MASS);
+  double rho_cgs[2], c_s[2], n_H[2], T_cgs[2];
+  int any_phase = 0;
+  for (int k = 0; k < n_phases; k++) {
+    rho_cgs[k] =
+        phase_rho[k] * units_cgs_conversion_factor(us, UNIT_CONV_DENSITY);
+    c_s[k] =
+        sqrt(hydro_gamma * hydro_gamma_minus_one * phase_u[k] *
+             units_cgs_conversion_factor(us, UNIT_CONV_ENERGY_PER_UNIT_MASS));
+    n_H[k] = hydrogen_fraction * rho_cgs[k] / proton_mass_cgs;
+    T_cgs[k] =
+        phase_T[k] * units_cgs_conversion_factor(us, UNIT_CONV_TEMPERATURE);
+    int valid = rho_cgs[k] > 0. && c_s[k] > 0. && isfinite(rho_cgs[k]) &&
+                isfinite(c_s[k]) && phase_time[k] > 0.;
+    if (cooling->dust_grain_velocity_model == 1)
+      valid = valid && n_H[k] > 0. && T_cgs[k] > 0. && isfinite(n_H[k]) &&
+              isfinite(T_cgs[k]);
+    if (!valid) phase_time[k] = 0.;
+    any_phase = any_phase || valid;
+  }
+  if (!any_phase) return;
   const double dt_s = dt * units_cgs_conversion_factor(us, UNIT_CONV_TIME);
-  if (!(rho_cgs > 0.) || !(c_s > 0.) || !isfinite(rho_cgs) || !isfinite(c_s))
-    return;
 
   struct kiara_dust_collision_grid grid;
   if (!kiara_dust_collision_grid_init(&grid, cooling->dust_grain_sizes,
@@ -2330,9 +2493,8 @@ static void cooling_dust_collisions(
   kiara_dust_distribution_rescale_material(rows[kiara_dust_silicate], 1.f - f_C,
                                            cooling->dust_initial_distribution);
 
-  /* Velocity dispersion of the grains in each bin (cm/s), at most the cap
-   * times the velocity dispersion of the gas across the kernel: the grains
-   * are dragged by the gas turbulence, so they do not move faster than it */
+  /* The cap on the grain velocities: the velocity dispersion of the gas
+   * across the kernel */
   const double sigma_gas = p->chemistry_data.velocity_dispersion *
                            units_cgs_conversion_factor(us, UNIT_CONV_VELOCITY);
   const double sigma_max =
@@ -2341,18 +2503,11 @@ static void cooling_dust_collisions(
           ? cooling->dust_collision_velocity_cap * sigma_gas
           : INFINITY;
   if (!(sigma_max > 0.)) return;
-  double sigma[KIARA_DUST_N_BINS];
-  for (int i = 0; i < KIARA_DUST_N_BINS; i++)
-    sigma[i] =
-        fmin(kiara_dust_collision_velocity_dispersion(
-                 grid.radius[i], rho_cgs, c_s, cooling->dust_grain_density),
-             sigma_max) /
-        sqrt(3.);
 
   /* Reproducible random numbers from the particle ID and the time: two
    * SWIFT draws seed a local splitmix64 stream for all the grain velocities
-   * of this particle and step (~120 normals; one SWIFT draw costs as much as
-   * the rest of this function) */
+   * of this particle and step (~120 normals per phase; one SWIFT draw costs
+   * as much as the rest of this function) */
   integertime_t seed_time;
   memcpy(&seed_time, &time, sizeof(seed_time));
   const double seed_a = random_unit_interval_part_ID_and_index(
@@ -2362,57 +2517,13 @@ static void cooling_dust_collisions(
   uint64_t rng_state = ((uint64_t)(seed_a * 9007199254740992.)) ^
                        (((uint64_t)(seed_b * 9007199254740992.)) << 11);
 
-  struct kiara_dust_collision_operator op, shattering;
-  for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++) {
-    double row[KIARA_DUST_N_BINS], sum = 0.;
-    for (int i = 0; i < KIARA_DUST_N_BINS; i++) {
-      row[i] = rows[m][i];
-      sum += row[i];
-    }
-    if (!(sum > 0.)) continue;
-
-    /* Gaussian velocity components (Box-Muller, both outputs of each pair) */
-    double velocity[KIARA_DUST_N_BINS][3];
-    double *v_flat = &velocity[0][0];
-    for (int n = 0; n < 3 * KIARA_DUST_N_BINS; n += 2) {
-      const double u1 = 1. - cooling_splitmix64_unit(&rng_state); /* (0,1] */
-      const double u2 = cooling_splitmix64_unit(&rng_state);
-      const double rad = sqrt(-2. * log(u1));
-      const double ang = 2. * M_PI * u2;
-      v_flat[n] = sigma[n / 3] * rad * cos(ang);
-      if (n + 1 < 3 * KIARA_DUST_N_BINS)
-        v_flat[n + 1] = sigma[(n + 1) / 3] * rad * sin(ang);
-    }
-
-    /* Collision kernels and products; where both apply to a pair (never,
-     * with the default thresholds) the products are rate-weighted */
-    const enum kiara_dust_material material = (enum kiara_dust_material)m;
-    if (cooling->dust_coagulation)
-      kiara_dust_coagulation_operator_init(
-          &op, &grid, cooling->dust_grain_density, material, velocity);
-    else
-      memset(&op, 0, sizeof(op));
-    if (cooling->dust_shattering) {
-      kiara_dust_shattering_operator_init(
-          &shattering, &grid, cooling->dust_grain_density, material, velocity);
-      for (int i = 0; i < KIARA_DUST_N_BINS; i++)
-        for (int j = i; j < KIARA_DUST_N_BINS; j++) {
-          const double rate = op.kernel[i][j] + shattering.kernel[i][j];
-          if (rate == 0.) continue;
-          const double w = shattering.kernel[i][j] / rate;
-          for (int k = 0; k < KIARA_DUST_N_BINS; k++)
-            op.product[i][j][k] = (1. - w) * op.product[i][j][k] +
-                                  w * shattering.product[i][j][k];
-          op.kernel[i][j] = rate;
-        }
-    }
-
-    if (!kiara_dust_collision_evolve(&grid, &op, rho_dust_cgs, dt_s, row))
-      error(
-          "Dust collisions failed for particle %lld (rho=%g g/cm^3, c_s=%g "
-          "cm/s, dust/gas=%g, dt=%g s)",
-          p->id, rho_cgs, c_s, dust / mass_p, dt_s);
-    for (int i = 0; i < KIARA_DUST_N_BINS; i++) rows[m][i] = row[i];
+  /* The cold phase first, then the warm one */
+  for (int k = 0; k < n_phases; k++) {
+    if (!(phase_time[k] > 0.)) continue;
+    cooling_dust_collisions_in_phase(cooling, &grid, rows, rho_cgs[k], c_s[k],
+                                     n_H[k], T_cgs[k], phase_mach[k],
+                                     dust / mass_p, sigma_max,
+                                     dt_s * phase_time[k], &rng_state, p);
   }
 
   for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)

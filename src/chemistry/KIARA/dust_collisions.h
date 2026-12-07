@@ -147,6 +147,40 @@ static inline double kiara_dust_collision_velocity_dispersion(
          sqrt(hydrogen_mass_cgs / gas_density) * (grain_density / 2.4);
 }
 
+/**
+ * @brief Hirashita & Aoyama (2019), equation 18, grain velocity in cm/s.
+ *
+ * Grains coupled by gas drag to a Kolmogorov cascade whose largest eddies,
+ * at the Jeans length, move at the Mach number times the sound speed:
+ *
+ *   v_gr = 1.1 M^{3/2} (a/0.1 um)^{1/2} (T/10^4 K)^{1/4} (n_H/1 cm^-3)^{-1/4}
+ *          (rho_gr/3.5 g cm^-3)^{1/2} km/s.
+ *
+ * Inputs are cgs (grain radius in cm, hydrogen number density in cm^-3,
+ * temperature in K, grain density in g/cm^3). Like
+ * kiara_dust_collision_velocity_dispersion(), this is used as the
+ * three-dimensional dispersion sigma_gr. Hirashita & Aoyama adopt M = 1 for
+ * coagulation in dense clouds and M = 3 for shattering in the diffuse ISM,
+ * where M also stands for the extra acceleration of grains by the magnetised
+ * turbulence (Yan et al. 2004).
+ * Reference: Hirashita & Aoyama (2019), MNRAS 482, 2555,
+ * https://arxiv.org/abs/1810.07962, section 2.3 and appendix C.
+ */
+static inline double kiara_dust_collision_velocity_ha19(
+    const double radius, const double hydrogen_density,
+    const double temperature, const double mach, const double grain_density) {
+
+  kiara_dust_assert(isfinite(radius) && radius > 0.);
+  kiara_dust_assert(isfinite(hydrogen_density) && hydrogen_density > 0.);
+  kiara_dust_assert(isfinite(temperature) && temperature > 0.);
+  kiara_dust_assert(isfinite(mach) && mach > 0.);
+  kiara_dust_assert(isfinite(grain_density) && grain_density > 0.);
+
+  return 1.1e5 * mach * sqrt(mach) * sqrt(radius / 1.e-5) *
+         sqrt(sqrt(temperature / 1.e4)) / sqrt(sqrt(hydrogen_density)) *
+         sqrt(grain_density / 3.5);
+}
+
 /** Compute one material's derivative and maximum net depletion frequency.
  * Fractions are relative to TOTAL dust mass, not normalized within a material;
  * dust_density is the total dust density in g/cm^3. No material conversion or

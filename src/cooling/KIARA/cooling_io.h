@@ -75,6 +75,14 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_grain_density);
   io_write_attribute_d(h_grp, "KIARA dust collision velocity cap",
                        cooling->dust_collision_velocity_cap);
+  io_write_attribute_i(h_grp, "KIARA dust collision phases",
+                       cooling->dust_collision_phases);
+  io_write_attribute_i(h_grp, "KIARA dust grain velocity model",
+                       cooling->dust_grain_velocity_model);
+  io_write_attribute_d(h_grp, "KIARA dust grain velocity Mach number cold",
+                       cooling->dust_grain_velocity_mach_cold);
+  io_write_attribute_d(h_grp, "KIARA dust grain velocity Mach number warm",
+                       cooling->dust_grain_velocity_mach_warm);
 #endif
 }
 #endif
@@ -585,6 +593,25 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
     error("KIARACooling:dust_grain_density must be positive");
   cooling->dust_collision_velocity_cap = parser_get_opt_param_double(
       parameter_file, "KIARACooling:dust_collision_velocity_cap", 1.);
+  cooling->dust_collision_phases = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_collision_phases", 0);
+  if (cooling->dust_collision_phases != 0 &&
+      cooling->dust_collision_phases != 1)
+    error("KIARACooling:dust_collision_phases must be 0 or 1");
+  cooling->dust_grain_velocity_model = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_grain_velocity_model", 0);
+  if (cooling->dust_grain_velocity_model != 0 &&
+      cooling->dust_grain_velocity_model != 1)
+    error("KIARACooling:dust_grain_velocity_model must be 0 or 1");
+  cooling->dust_grain_velocity_mach_cold = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_grain_velocity_mach_cold", 1.);
+  cooling->dust_grain_velocity_mach_warm = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_grain_velocity_mach_warm", 3.);
+  if (!(cooling->dust_grain_velocity_mach_cold > 0.) ||
+      !(cooling->dust_grain_velocity_mach_warm > 0.) ||
+      !isfinite(cooling->dust_grain_velocity_mach_cold) ||
+      !isfinite(cooling->dust_grain_velocity_mach_warm))
+    error("KIARACooling:dust_grain_velocity_mach_cold/warm must be positive");
 #endif
 
   cooling->H2_isrf_dissociation = parser_get_opt_param_int(

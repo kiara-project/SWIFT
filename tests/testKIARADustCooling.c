@@ -122,6 +122,25 @@ static void check_velocities(void) {
                   sigma, 1.e-12));
   }
 
+  /* Hirashita & Aoyama (2019), Eq. 18: 1.1 M^{3/2} km/s at their reference
+   * point, and the published scalings */
+  assert(approx(kiara_dust_collision_velocity_ha19(1.e-5, 1., 1.e4, 1., 3.5),
+                1.1e5, 1.e-12));
+  const double ha_cases[4][5] = {/* a (cm), n_H, T (K), M, rho_gr */
+                                 {1.e-5, 1., 1.e4, 3., 3.5},
+                                 {3.e-6, 100., 50., 1., 2.4},
+                                 {1.e-4, .2, 8.e3, 3., 2.4},
+                                 {1.e-7, 1.e3, 100., 2., 3.3}};
+  for (int k = 0; k < 4; ++k) {
+    const double a = ha_cases[k][0], n_H = ha_cases[k][1], T = ha_cases[k][2],
+                 M = ha_cases[k][3], rho_gr = ha_cases[k][4];
+    const double v = 1.1e5 * pow(M, 1.5) * pow(a / 1.e-5, .5) *
+                     pow(T / 1.e4, .25) * pow(n_H, -.25) *
+                     pow(rho_gr / 3.5, .5);
+    assert(approx(kiara_dust_collision_velocity_ha19(a, n_H, T, M, rho_gr), v,
+                  1.e-12));
+  }
+
   /* Sticking threshold: graphite and quartz of Hirashita & Yan's table 2,
    * with their reduced modulus 1/E = (1 - nu)^2/E_1 + (1 - nu)^2/E_2 */
   const double gamma[2] = {12., 25.}, E[2] = {3.4e10, 5.4e11},

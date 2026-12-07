@@ -193,6 +193,10 @@ KIARACooling:
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)
+  dust_collision_phases:        0                       # 1: collisions in the cold phase for f_c of each step, the warm phase for the rest
+  dust_grain_velocity_model:    0                       # grain velocities: 0 = Li+21 (Larson), 1 = Hirashita & Aoyama 2019 (Kolmogorov)
+  dust_grain_velocity_mach_cold: 1.0                    # Hirashita & Aoyama Mach number in the cold phase
+  dust_grain_velocity_mach_warm: 3.0                    # Hirashita & Aoyama Mach number in warm ISM gas
   dust_oxygen_stoichiometric_cap: 1                      # 1: limit dust O to oxides of the dust Mg, Si, Ca, Fe
   H2_isrf_dissociation:         1                      # 1: G0-driven LW H2 photodissociation, self- and dust-shielded
   H2_shield_mean_density:       1                      # 1: H2 shielding column at the mean (not cold-cloud) density
