@@ -95,6 +95,7 @@ These change the random realisation or the wind time-stepping, so results are no
 - **Upstream SWIFT master merged** (a546f32c9): force checks use the maximal softening, lossy Nbit compression keeps the sign of the data (new `testCompression`), and minor BH fixes for EAGLE, GEAR and SPIN_JET.
 
 ### Bug fixes
+- **`BlackHoles:h_max`/`h_min` were never applied** (Obsidian has had them since 632fe0287; the BH ghost in `runner_ghost.c` used the hydro `SPH:h_max`/`h_min`). Now the Obsidian values limit the BH smoothing length; unset (or ≤ 0) falls back to the hydro limits, with the hydro `h_min` following the softening as before. Changes results whenever they are set: in s25n256 (j2, `h_max` 5 ckpc, `h_min` 1.25 ckpc) 13/105 (z = 2), 37/181 (z = 1) and 50/286 (z = 0) BHs above 1e7 Msun had h above `h_max` (up to 88 ckpc), and dense-centre BHs at high z were below `h_min`. Generic file touched (`runner_ghost.c`, under `BLACK_HOLES_OBSIDIAN` only).
 - **Obsidian BH merger velocity threshold used comoving distances** (ported from upstream ffd00b355). The escape (or circular) velocity was computed at the comoving separation (or smoothing length) but compared with the physical peculiar velocity, so v² was too small by a factor a: BH pairs had to be 3× slower in v² at z = 2 to merge. It now uses physical distances; this makes mergers easier at high redshift. The remnant velocity is now explicitly the pre-merger centre-of-mass velocity (no change in Obsidian, where the summed mass was already used).
 
 ### Outputs

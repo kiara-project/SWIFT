@@ -636,8 +636,19 @@ void runner_do_black_holes_density_ghost(struct runner *r, struct cell *c,
   struct bpart *restrict bparts = c->black_holes.parts;
   const struct engine *e = r->e;
   const struct cosmology *cosmo = e->cosmology;
+#ifdef BLACK_HOLES_OBSIDIAN
+  /* Obsidian has its own limits (BlackHoles:h_max/h_min; <= 0 = the hydro
+   * ones, which for h_min follow the softening) */
+  const float black_holes_h_max = e->black_holes_properties->h_max > 0.f
+                                      ? e->black_holes_properties->h_max
+                                      : e->hydro_properties->h_max;
+  const float black_holes_h_min = e->black_holes_properties->h_min > 0.f
+                                      ? e->black_holes_properties->h_min
+                                      : e->hydro_properties->h_min;
+#else
   const float black_holes_h_max = e->hydro_properties->h_max;
   const float black_holes_h_min = e->hydro_properties->h_min;
+#endif
   const float eps = e->black_holes_properties->h_tolerance;
   const float black_holes_eta_dim =
       pow_dimension(e->black_holes_properties->eta_neighbours);

@@ -84,10 +84,10 @@ struct black_holes_props {
   /*! Smoothing length tolerance */
   float h_tolerance;
 
-  /*! Maximum smoothing length */
+  /*! Maximum smoothing length (co-moving; <= 0 = the hydro h_max) */
   float h_max;
 
-  /*! Minimum smoothing length */
+  /*! Minimum smoothing length (co-moving; <= 0 = the hydro h_min) */
   float h_min;
 
   /*! Tolerance on neighbour number  (for info only)*/
@@ -1093,12 +1093,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
                                hydro_props->max_smoothing_iterations);
 
   /* Maximum smoothing length */
-  bp->h_max = parser_get_opt_param_float(params, "BlackHoles:h_max",
-                                         hydro_props->h_max);
+  bp->h_max = parser_get_opt_param_float(params, "BlackHoles:h_max", -1.f);
 
   /* Minimum smoothing length */
-  bp->h_min = parser_get_opt_param_float(params, "BlackHoles:h_min",
-                                         hydro_props->h_min);
+  bp->h_min = parser_get_opt_param_float(params, "BlackHoles:h_min", -1.f);
 
   /* Time integration properties */
   const float max_volume_change =
@@ -2037,6 +2035,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
           "Black hole ADAF jets use the full MAD efficiency (jet energy not "
           "all taken from the spin)");
     }
+    if (bp->h_max > 0.f || bp->h_min > 0.f)
+      message("Black hole smoothing length limits (co-moving): h_min %g, "
+              "h_max %g (<= 0: the hydro limit)",
+              bp->h_min, bp->h_max);
     if (bp->torque_accretion_max_radius_softening > 0.f) {
       message("Black hole torque accretion uses cold gas within %g softening "
               "lengths",
