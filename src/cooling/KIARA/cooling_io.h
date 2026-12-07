@@ -243,6 +243,24 @@ INLINE static void convert_part_e_density(const struct engine *e,
 }
 
 /**
+ * @brief Snapshot converter: co-moving density of the subgrid ISM cold phase
+ * (stored physical in the particle), for the usual a^-3 convention.
+ *
+ * @param e The #engine.
+ * @param p The #part.
+ * @param xp The #xpart.
+ * @param ret (return) The co-moving subgrid density (internal units).
+ */
+INLINE static void convert_part_subgrid_density(const struct engine *e,
+                                                const struct part *p,
+                                                const struct xpart *xp,
+                                                float *ret) {
+
+  const double a = e->cosmology->a;
+  *ret = (float)(p->cooling_data.subgrid_dens * a * a * a);
+}
+
+/**
  * @brief Snapshot converter: temperature of a gas particle.
  *
  * In the subgrid ISM this uses the warm-phase mean molecular weight.
@@ -359,10 +377,11 @@ __attribute__((always_inline)) INLINE static int cooling_write_particles(
                                    "of the subgrid ISM gas particles.");
   num++;
 
-  list[num] = io_make_physical_output_field(
-      "SubgridDensities", FLOAT, 1, UNIT_CONV_DENSITY, -3.f, parts,
-      cooling_data.subgrid_dens, /*can convert to comoving=*/1,
-      "Mass densities in physical units of the subgrid ISM gas particles.");
+  list[num] = io_make_output_field_convert_part(
+      "SubgridDensities", FLOAT, 1, UNIT_CONV_DENSITY, -3.f, parts, xparts,
+      convert_part_subgrid_density,
+      "Co-moving mass densities of the cold phase of the subgrid ISM gas "
+      "particles.");
   num++;
 
   list[num] = io_make_output_field(

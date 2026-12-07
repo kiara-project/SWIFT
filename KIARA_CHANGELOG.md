@@ -99,6 +99,7 @@ These change the random realisation or the wind time-stepping, so results are no
 
 ### Outputs
 - **Dust size-bin metadata** (8f04bbfe0). The `DustCarbonaceousBinMasses`/`DustSilicateBinMasses` descriptions said the bin radii are in the CoolingScheme group; they are in `SubgridScheme` (`KIARA dust grain-size bin radii [micron]`). A new `SubgridScheme` attribute, `KIARA dust grain-size bin representation`, states that each bin holds grains of a single radius (a pivot, not a range), with grains of other radii split between the two neighbouring pivots conserving mass and number.
+- **`SubgridDensities` is now co-moving**, like `Densities`. It was stored physical with a-scale exponent −3, so tools that apply "Conversion factor to physical CGS (including cosmological corrections)" (and ignore "Value stored as physical") got (1+z)³ too high a density at z > 0. Snapshots before this change: divide such values by (1+z)³ (z = 0 is unaffected).
 
 ---
 
