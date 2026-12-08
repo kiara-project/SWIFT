@@ -198,11 +198,11 @@ KIARACooling:
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)
-  dust_collision_phases:        0                       # 1: collisions in the cold phase for f_c of each step, the warm phase for the rest
-  dust_grain_velocity_model:    0                       # grain velocities: 0 = Li+21 (Larson), 1 = Hirashita & Aoyama 2019 (Kolmogorov)
+  dust_collision_phases:        1                       # 1: collisions in the cold phase for f_c of each step, the warm phase for the rest
+  dust_grain_velocity_model:    1                       # grain velocities: 0 = Li+21 (Larson), 1 = Hirashita & Aoyama 2019 (Kolmogorov)
   dust_grain_velocity_mach_cold: 1.0                    # Hirashita & Aoyama Mach number in the cold phase
-  dust_grain_velocity_mach_warm: 3.0                    # Hirashita & Aoyama Mach number in warm ISM gas
-  dust_shock_destruction_model: 0                       # SN shock destruction of the size bins: 0 same fraction of every grain, 1 Hirashita & Aoyama eps(a)
+  dust_grain_velocity_mach_warm: 1.0                    # Hirashita & Aoyama Mach number in warm ISM gas
+  dust_shock_destruction_model: 1                       # SN shock destruction of the size bins: 0 same fraction of every grain, 1 Hirashita & Aoyama eps(a)
   dust_oxygen_stoichiometric_cap: 1                      # 1: limit dust O to oxides of the dust Mg, Si, Ca, Fe
   H2_isrf_dissociation:         1                      # 1: G0-driven LW H2 photodissociation, self- and dust-shielded
   H2_shield_mean_density:       1                      # 1: H2 shielding column at the mean (not cold-cloud) density
@@ -264,10 +264,10 @@ KIARAFeedback:
   minimum_galaxy_stellar_mass_vwind_Msun: 32 mgas     # Floor for M* in the wind speed only (optional, default minimum_galaxy_stellar_mass_Msun; must be > 0)
   wind_decouple_time_factor:            0.1            # fraction of Hubble time at launch to decouple (max)
   recouple_ism_density_nH_cgs:          0.1            # ISM threshold density for purposes of recoupling (cgs)
-  recouple_density_factor:              0.001            # Factor below recouple_ism_density_cgs at which to recouple
-  recouple_escape_kernels:              3.               # recouple a non-jet wind still/again in ISM-density ambient gas after this many launch kernel-crossing times (0 = off)
+  recouple_density_factor:              1.e-4            # Factor below recouple_ism_density_cgs at which to recouple
+  recouple_escape_kernels:              8.               # recouple a non-jet wind still/again in ISM-density ambient gas after this many launch kernel-crossing times (0 = off)
   recouple_escape_length:               1                # escape length: 0 = launch kernel, 1 = initial firehose stream radius
-  recouple_escape_nH_cgs:               0.1              # escape-time recoupling only where ambient nH > this (default recouple_ism_density_nH_cgs; 0 = anywhere)
+  recouple_escape_nH_cgs:               1.e-2            # escape-time recoupling only where ambient nH > this (default recouple_ism_density_nH_cgs; 0 = anywhere)
   wind_recouple_log_fraction:           0                # fraction of winds (by ID) whose recouplings are logged with the reason (WIND_RECOUPLE lines)
   SNII_energy_multiplier:               1.0
   wind_energy_from_chem5:               1               # wind energy budget = chem5 SNII (incl. HN) + SNIa energy (not also thermal while launching), no metallicity boost; 0 = 1e51 erg per SN x metal_dependent_vwind boost
@@ -295,7 +295,7 @@ ObsidianAGN:
   dynamical_time_factor:                1.            # Number of dynamical e-folding times over which mass is taken from accr disk. Default=0, which means take accretion disk reservoir is fully added to BH every timestep
   dynamical_time_max_in_Myr:            50.           # Max dynamical time for torque-limited accretion in Myr at z=0; this is scaled by H0/H(z). Default is 0 (instantaneous dump).
   torque_accretion_method:              3              # 0=Mgas/tdyn on corotating gas 1=Mgas/tdyn on disk gas, 2=Simba (HQ11), 3=Mgas/tdyn on all cold gas
-  torque_accretion_norm:                3.0           # Multiplicative factor for the cold gas accreiton mode
+  torque_accretion_norm:                2.0           # Multiplicative factor for the cold gas accreiton mode
   dynamical_time_calculation_method:    0
   suppress_growth:                      4            # 0=None, 1=Hopkins+21, 2=Simba-style exponential to torque mode only, 3=Simba-style applied to all accretion, 4=SF outflow-based, 5=4 applied only to SF gas, 6=2 applied only to SF gas
   suppression_sf_eff:                   0.1
@@ -304,7 +304,7 @@ ObsidianAGN:
   jet_loading_type:                     MixedLoaded    # EnergyLoaded or MomentumLoaded
   jet_frac_energy_loaded:               0.1
   jet_temperature_K:                    -1.          # Temperature to heat the jet particles, in Kelvin. If <0, use abs(value) times Tvir (see virial_temperature_model)
-  jet_velocity_km_s:                    10000.        # Jet velocity. If jet_velocity_cold set, then speed at f_gas = 0
+  jet_velocity_km_s:                    5000.         # Jet velocity. If jet_velocity_cold set, then speed at f_gas = 0
   jet_velocity_cold_km_s:               2000.         # speed at f_gas = 1 (0 = off)
   jet_subgrid_velocity_km_s:            100000.          # Subgrid jet velocity in km/s, sets the small-scale mass loading.
   jet_launch_dir:                       4               # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards
@@ -320,12 +320,13 @@ ObsidianAGN:
   # MAD). ADAF jet efficiency is then effectively a tuned ~eps_MAD(a~1) and BH spins stay high (not a spin
   # prediction). Needed to quench: self-consistent jets (0, with nonzero adaf_torque_phi_factor) spin BHs down to
   # a~0.1 and are 1-2 dex weaker.
-  torque_accretion_max_radius_softening: 1.0            # Torque accretion only from cold gas within this many Plummer softenings
-  adaf_coupling:                        0.2             # How much of the energy couples to the medium (the high-z value if adaf_z_scaling>0). <1
-  adaf_coupling_z0:                     0.1             # z=0 coupling, only used if adaf_z_scaling>0 (must be < adaf_coupling)
-  adaf_z_scaling:                       0.             # coupling = min(adaf_coupling_z0*(1+z)^adaf_z_scaling, adaf_coupling); also scales the jet efficiency (default=0: off)
+  torque_accretion_max_radius_softening: 0.0            # Torque accretion only from cold gas within this many Plummer softenings
+  adaf_coupling:                        1.0             # How much of the energy couples to the medium (the high-z value if adaf_z_scaling>0). <=1
+  adaf_coupling_z0:                     0.05            # z=0 coupling, only used if adaf_z_scaling>0 (must be < adaf_coupling)
+  adaf_z_scaling:                       2.             # coupling = min(adaf_coupling_z0*(1+z)^adaf_z_scaling, adaf_coupling); also scales the jet efficiency (default=0: off)
   adaf_disk_efficiency:                 0.5             # Constant value from Benson & Babul 2009 Fig. 7
   adaf_wind_speed_km_s:                 -2000.           # Wind speed for ADAF kick, or if <0 it is the max speed
+  adaf_wind_min_speed_km_s:             1000.            # whole-kernel ADAF: energy too small for a kick at this speed gives one with probability E/(m v_min^2/2) (0 = off)
   adaf_wind_dir:                        3             # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards
   adaf_f_quasar_psi:                    -1.
   adaf_maximum_temperature_K:           -1.           # The maximum temperature to heat an individual particle in the ADAF thermal energy dump; If <0, use abs(value) times Tvir (see virial_temperature_model)
@@ -333,28 +334,28 @@ ObsidianAGN:
   # 1 = from host galaxy M* (inverse Moster+13; overestimates T_vir of massive galaxies),
   # 2 = from host galaxy M* (power law: virial_temperature_logT0/z_slope/mstar_slope,
   # defaults 6.19/1.25/0.70), 3 = FoF host-halo mass (needs FOF:periodic_calls)
-  virial_temperature_model:             1
+  virial_temperature_model:             3             # T_vir for jet_temperature_K / adaf_maximum_temperature_K < 0: 0 = from MBH (Zhang+23), 1 = host M* (inverse Moster+13), 2 = M*-T_vir fit, 3 = FoF host-halo mass (needs the FOF halo finder)
   virial_temperature_max_K:             0.            # Upper limit on T_vir in all models (0 = none)
-  adaf_mass_limit_Msun:                 3.0e7           # Minimum black hole mass (Msun) for the ADAF mode to activate
-  adaf_mass_limit_spread_Msun:          7.0e7
+  adaf_mass_limit_Msun:                 1.e8            # Minimum black hole mass (Msun) for the ADAF mode to activate
+  adaf_mass_limit_spread_Msun:          1.e8
   adaf_mass_limit_a_scaling:            0.
   adaf_mass_limit_a_min:                0.25
   adaf_energy_ramp_width:               3.0
   adaf_cooling_shutoff_factor:          1.0            # switch off cooling of gas given ADAF energy for this * min(H/c_s, 10 dt_bh); <= 0 = never (such gas is also not eligible for feedback while its cooling is off)
   adaf_kick_factor:                     1.0              # frac of ADAF energy to use in kick (as opposed to  heating)
   adaf_kick_all_gas:                    1                # 1 = kick all eligible kernel gas (not only ISM) and heat it with the energy above the kick cap
-  adaf_heat_decoupled_gas:              0                # 1 = decoupled (non-jet) winds in the kernel also get their ADAF share, keeping their decoupling
-  recouple_bound_kernel_winds:          0                # 1 = decoupled (non-jet) winds that cannot climb out of a BH kernel recouple
-  feedback_weight_r0_softening:         0                # > 0: BH feedback selection weight W r0^2/(r^2+r0^2) (r0 in softenings), normalised over eligible gas
+  adaf_heat_decoupled_gas:              1                # 1 = decoupled (non-jet) winds in the kernel also get their ADAF share, keeping their decoupling
+  recouple_bound_kernel_winds:          1                # 1 = decoupled (non-jet) winds that cannot climb out of a BH kernel recouple
+  feedback_weight_r0_softening:         1.0              # > 0: BH feedback selection weight W r0^2/(r^2+r0^2) (r0 in softenings), normalised over eligible gas
   feedback_weight_adaf:                 0                # 1 = the whole-kernel ADAF energy is shared with the same weight
-  adaf_energy_to_jet_particles:         0                # 1 = jet particles get their ADAF energy: pays for the jet heating, then adds to the jet kick, then heats; 2 = the rest all adds to the jet kick, uncapped
+  adaf_energy_to_jet_particles:         2                # 1 = jet particles get their ADAF energy: pays for the jet heating, then adds to the jet kick, then heats; 2 = the rest all adds to the jet kick, uncapped
   adaf_heat_first:                      0                # 1 = whole-kernel ADAF gas is first heated up to the ADAF temperature cap, then kicked with the rest (needs adaf_wind_speed_km_s < 0); 0 = kick first, heat with what is above the kick cap
-  adaf_decouple_time_factor:            0.0  
+  adaf_decouple_time_factor:            0.02  
   quasar_coupling:                      0.2            # How much of the energy couples to the medium. <1
   quasar_wind_momentum_flux:            20.0            # This number times L/c for momentum loading.
   quasar_wind_speed_km_s:               -100.           # Wind launch velocity.
   quasar_wind_dir:                      1               # 0=random, 1=L_gas, 2=L_BH, 3=outwards
-  quasar_decouple_time_factor:          0.1 
+  quasar_decouple_time_factor:          0.02 
   quasar_cooling_shutoff_factor:        1.0             # like adaf_cooling_shutoff_factor, but for quasar AND slim disk mode
   minimum_black_hole_mass_v_kick_Msun:  1.e7
   minimum_v_kick_km_s:                  1.
@@ -362,7 +363,7 @@ ObsidianAGN:
   slim_disk_jet_active:                 0               # Should we also have a jet in the slim disk mode?
   slim_disk_wind_speed_km_s:            -600.           # Wind launch velocity.
   slim_disk_wind_dir:                   1               # 0=random, 1=L_gas, 2=L_BH, 3=outwards
-  slim_disk_decouple_time_factor:       0.1 
+  slim_disk_decouple_time_factor:       0.02 
   minimum_black_hole_mass_unresolved_Msun: 1 mgas        # BH mass at which unresolved feedback is viable (Msun, or '<x> mgas'; 1.8e7 Msun at the calibration resolution)
   dynamical_friction_model:             0               # Subgrid gas dynamical friction (Dubois+13, DARWIN-1): 0 = off (repositioning only), 1 = friction where kernel non-wind gas nH > df_min_nH_cgs, repositioning below.
   df_min_nH_cgs:                        0.1             # Kernel gas density [cm^-3] below which the BH is repositioned instead of feeling friction.
