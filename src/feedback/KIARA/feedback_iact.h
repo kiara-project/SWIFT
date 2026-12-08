@@ -421,10 +421,13 @@ __attribute__((always_inline)) INLINE static void feedback_kick_gas_around_star(
                          hydro_get_physical_density(pj, cosmo));
 
     /* DO WIND HEATING: cold winds are at cold_wind_temperature_K for the
-     * particle's own mean molecular weight (the one the cooling uses) */
-    double u_new = fb_props->cold_wind_temperature *
-                   fb_props->temp_to_u_factor_mu1 *
-                   cooling_get_inverse_mu(xpj);
+     * particle's own mean molecular weight (the one the cooling uses), or
+     * keep their own temperature if it is 0 */
+    double u_new =
+        (fb_props->cold_wind_temperature > 0.f)
+            ? fb_props->cold_wind_temperature *
+                  fb_props->temp_to_u_factor_mu1 * cooling_get_inverse_mu(xpj)
+            : hydro_get_physical_internal_energy(pj, xpj, cosmo);
     if (!fb_props->use_firehose_model) {
       float galaxy_stellar_mass = si->galaxy_data.stellar_mass;
 
