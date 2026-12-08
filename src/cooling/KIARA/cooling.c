@@ -369,6 +369,10 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
     message("Grain velocity Mach numbers: %g (cold phase), %g (warm ISM)",
             cooling->dust_grain_velocity_mach_cold,
             cooling->dust_grain_velocity_mach_warm);
+  message("Dust SN shock destruction: %s",
+          cooling->dust_shock_destruction_model == 1
+              ? "size-dependent, Hirashita & Aoyama (2019, Eq. 10)"
+              : "the same mass fraction of every grain");
 #endif
   message("Thermal time = %g", cooling->thermal_time);
   message("Specific Heating Rates flag = %i",
@@ -3544,6 +3548,12 @@ void cooling_set_crackle_dust_parameters(
   /* Load dust evolution parameters */
   if (cooling->use_grackle_dust_evol == 1) {
     chemistry->dust_destruction_eff = cooling->dust_destruction_eff;
+#if KIARA_DUST_N_BINS > 0
+    chemistry->dust_shock_destruction_model =
+        cooling->dust_shock_destruction_model;
+#else
+    chemistry->dust_shock_destruction_model = 0;
+#endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;
     chemistry->dust_grainsize = cooling->dust_grainsize;

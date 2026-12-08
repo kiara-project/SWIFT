@@ -130,7 +130,9 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	/* Dust destruction, acting on the bins */
 	for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++)
 	    for (i=0; i<KIARA_DUST_N_BINS; i++) after[mat][i] = mass[mat][i];
-	/* SNe shocks: the fraction of the dust that evolve_dust() destroys, as the same fractional loss of every grain */
+	/* SNe shocks: the fraction of the dust that evolve_dust() destroys, taken either as the same fractional loss of
+	 * every grain (dust_shock_destruction_model 0) or with the size-dependent efficiency of Hirashita & Aoyama (2019,
+	 * Eq. 10), mostly from the small grains (model 1) */
 	if (gp->SNe_density > tiny) {
 	    const double mass_unit = units->density_units * units->length_units * units->length_units * units->length_units;
 	    const double rhogas = gp->density - gp->dust_density;
@@ -139,7 +141,10 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	    const double f_lost = min(f_shocked * chemistry->dust_destruction_eff, 1.);
 	    const double scale = cbrt(1. - f_lost);
 	    for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++) {
-		kiara_dust_radius_remap(radius, after[mat], 0., scale, 1, out);
+		if (chemistry->dust_shock_destruction_model == 1)
+		    kiara_dust_shock_destruction_ha19(radius, after[mat], f_lost, out);
+		else
+		    kiara_dust_radius_remap(radius, after[mat], 0., scale, 1, out);
 		for (i=0; i<KIARA_DUST_N_BINS; i++) after[mat][i] = out[i];
 	    }
 	}

@@ -83,6 +83,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_grain_velocity_mach_cold);
   io_write_attribute_d(h_grp, "KIARA dust grain velocity Mach number warm",
                        cooling->dust_grain_velocity_mach_warm);
+  io_write_attribute_i(h_grp, "KIARA dust shock destruction model",
+                       cooling->dust_shock_destruction_model);
 #endif
 }
 #endif
@@ -612,6 +614,11 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
       !isfinite(cooling->dust_grain_velocity_mach_cold) ||
       !isfinite(cooling->dust_grain_velocity_mach_warm))
     error("KIARACooling:dust_grain_velocity_mach_cold/warm must be positive");
+  cooling->dust_shock_destruction_model = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_shock_destruction_model", 0);
+  if (cooling->dust_shock_destruction_model != 0 &&
+      cooling->dust_shock_destruction_model != 1)
+    error("KIARACooling:dust_shock_destruction_model must be 0 or 1");
 #endif
 
   cooling->H2_isrf_dissociation = parser_get_opt_param_int(

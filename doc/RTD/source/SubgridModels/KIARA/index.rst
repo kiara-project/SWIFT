@@ -87,7 +87,16 @@ the same rate, which crackle's rates give for 0.1 micron grains:
   ``da = 0.1 micron dt / t_sput(0.1 micron)``; grains smaller than ``da`` are
   destroyed;
 * SN shocks: every grain loses the fraction of its mass that the
-  (size-independent) shock destruction removes.
+  (size-independent) shock destruction removes; or, with
+  ``KIARACooling:dust_shock_destruction_model: 1``, the same total is taken
+  with the size-dependent efficiency of Hirashita & Aoyama (2019, equation
+  10), :math:`\epsilon(a) = 1 - \exp(-0.1 \times 0.1\,\mu{\rm m}/a)`: the
+  grains of radius :math:`a` lose a mass fraction proportional to
+  :math:`\epsilon(a)` (at most all of it), keeping their number, so mostly
+  the small grains are destroyed. With the size-independent loss, repeated
+  destruction and regrowth by accretion (which adds the same ``da`` to every
+  grain) moves the dust from large to small grains; the size-dependent loss
+  works the other way and needs shattering to balance it.
 
 The mass destroyed in each material is taken from its elements in proportion
 to their dust masses, and after crackle's per-element limits each material's

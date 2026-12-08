@@ -213,6 +213,12 @@ struct cooling_function_data {
    * in the cold phase and in warm ISM gas */
   double dust_grain_velocity_mach_cold;
   double dust_grain_velocity_mach_warm;
+
+  /*! SN shock destruction of the size bins: 0 = every grain loses the same
+   * fraction of its mass, 1 = the size-dependent efficiency of Hirashita &
+   * Aoyama (2019, Eq. 10), the same total loss taken mostly from small grains
+   */
+  int dust_shock_destruction_model;
 #endif
 
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:

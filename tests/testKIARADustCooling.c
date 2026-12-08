@@ -1,6 +1,7 @@
 /* The size-resolved dust steps of KIARA's cooling: the bins kept consistent
- * with the element dust, the SN shock shrink, and the grain collisions
- * (Li et al. 2021, section 2.5.3; Hirashita & Yan 2009), against
+ * with the element dust, the SN shock shrink (size-independent, and the
+ * size-dependent efficiency of Hirashita & Aoyama 2019), and the grain
+ * collisions (Li et al. 2021, section 2.5.3; Hirashita & Yan 2009), against
  * independent evaluations of the published formulae. */
 #include "chemistry/KIARA/dust_coagulation.h"
 #include "chemistry/KIARA/dust_evolution.h"
@@ -99,6 +100,29 @@ static void check_sn_shrink(const double *radius) {
     assert(approx(left, (1. - f) * row_sum(in), 1.e-12));
     assert(approx(row_sum(out), left, 1.e-12));
   }
+}
+
+/* Size-dependent SN shocks (Hirashita & Aoyama 2019, Eq. 10): the same total
+ * loss f, taken mostly from the small grains, so the mean radius grows; with
+ * all the dust in one bin, the same as the size-independent shrink */
+static void check_sn_shrink_ha19(const double *radius) {
+  double in[N], out[N], uniform[N];
+  for (int i = 0; i < N; ++i) in[i] = 1. + (i % 3);
+  for (double f = .01; f < 1.; f += .2) {
+    const double left = kiara_dust_shock_destruction_ha19(radius, in, f, out);
+    assert(approx(left, (1. - f) * row_sum(in), 1.e-10));
+    assert(approx(row_sum(out), left, 1.e-12));
+    if (f < .5)
+      assert(mean_log_radius(radius, out) > mean_log_radius(radius, in));
+  }
+  for (int i = 0; i < N; ++i) {
+    double one[N] = {0};
+    one[i] = 2.;
+    kiara_dust_shock_destruction_ha19(radius, one, .3, out);
+    kiara_dust_radius_remap(radius, one, 0., cbrt(.7), 1, uniform);
+    for (int j = 0; j < N; ++j) assert(fabs(out[j] - uniform[j]) <= 1.e-9);
+  }
+  assert(kiara_dust_shock_destruction_ha19(radius, in, 0., out) == row_sum(in));
 }
 
 /* Li et al. (2021), Eq. 15, and Hirashita & Yan (2009), Eq. 8, evaluated
@@ -280,6 +304,7 @@ int main(void) {
         radius[i] = exp(log(1.e-3) * (1. - x * x));
       }
     check_sn_shrink(radius);
+    check_sn_shrink_ha19(radius);
     check_collisions(radius);
   }
   printf("PASS dust composition, SN shrink and grain collisions: %d bins\n", N);
