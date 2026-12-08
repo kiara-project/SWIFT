@@ -280,6 +280,7 @@ __attribute__((always_inline)) INLINE static void chemistry_init_part(
   }
 #if COOLING_GRACKLE_MODE >= 2 && KIARA_DUST_N_BINS > 0
   kiara_dust_distribution_zero(cpd->dZ_dust_bins_dt);
+  cpd->dZ_dust_aromatic_dt = 0.f;
 #endif
 
 #if COOLING_GRACKLE_MODE >= 2
@@ -484,6 +485,7 @@ chemistry_part_has_no_neighbours(struct part *restrict p,
   }
 #if KIARA_DUST_N_BINS > 0
   kiara_dust_distribution_zero(cpd->dZ_dust_bins_dt);
+  cpd->dZ_dust_aromatic_dt = 0.f;
 #endif
 #endif
 
@@ -1194,6 +1196,7 @@ __attribute__((always_inline)) INLINE static void chemistry_end_force_body(
     }
 #if KIARA_DUST_N_BINS > 0
     kiara_dust_distribution_zero(ch->dZ_dust_bins_dt);
+    ch->dZ_dust_aromatic_dt = 0.f;
 #endif
 #endif
     return;
@@ -1285,6 +1288,10 @@ __attribute__((always_inline)) INLINE static void chemistry_end_force(
   double mass[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS];
   kiara_dust_bin_masses(co->dust_size_distribution, co->dust_mass,
                         co->dust_mass_fraction[dust_element_C], NULL, mass);
+  double carbon_before = 0.;
+  for (int i = 0; i < KIARA_DUST_N_BINS; i++)
+    carbon_before += mass[kiara_dust_carbonaceous][i];
+  const double aromatic_before = co->dust_aromatic_fraction * carbon_before;
 
   chemistry_end_force_body(p, xp, cosmo, with_cosmology, time, dt, cd);
 
@@ -1295,6 +1302,17 @@ __attribute__((always_inline)) INLINE static void chemistry_end_force(
     for (int i = 0; i < KIARA_DUST_N_BINS; i++)
       mass[material][i] +=
           p->chemistry_data.dZ_dust_bins_dt[material][i] * to_mass;
+
+  /* The aromatic share of the carbon after the exchanges */
+  double carbon_after = 0.;
+  for (int i = 0; i < KIARA_DUST_N_BINS; i++)
+    carbon_after += mass[kiara_dust_carbonaceous][i];
+  if (carbon_after > 0.) {
+    const double aromatic_after =
+        aromatic_before + p->chemistry_data.dZ_dust_aromatic_dt * to_mass;
+    co->dust_aromatic_fraction =
+        fminf(fmaxf((float)(aromatic_after / carbon_after), 0.f), 1.f);
+  }
   const double f_C = co->dust_mass_fraction[dust_element_C];
   const double m_material[KIARA_DUST_N_MATERIALS] = {
       f_C * co->dust_mass, (1. - f_C) * co->dust_mass};

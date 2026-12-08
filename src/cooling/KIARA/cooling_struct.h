@@ -53,6 +53,10 @@ struct cooling_part_data {
   /*! Fraction of the dust mass in each material (#kiara_dust_material) and
    * grain-size bin (increasing radius); they sum to 1 when there is dust */
   float dust_size_distribution[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS];
+
+  /*! Aromatic share of the carbonaceous dust mass (the 2175 A bump carrier);
+   * 1 when KIARACooling:dust_aromatisation_time_Myr is 0 */
+  float dust_aromatic_fraction;
 #endif
 
   /*! Dust temperature computed by grackle (K) */

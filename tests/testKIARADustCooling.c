@@ -125,6 +125,23 @@ static void check_sn_shrink_ha19(const double *radius) {
   assert(kiara_dust_shock_destruction_ha19(radius, in, 0., out) == row_sum(in));
 }
 
+/* Aromatic share of the carbon dust: new carbon dilutes it, destruction leaves
+ * it unchanged, and UV converts the rest exponentially */
+static void check_aromatic_update(void) {
+  /* doubling the carbon with new carbon halves the share */
+  assert(approx(kiara_dust_aromatic_update(.6, 1., 2., 0.), .3, 1.e-14));
+  /* destroying half of the carbon leaves the share as it was */
+  assert(approx(kiara_dust_aromatic_update(.6, .5, .5, 0.), .6, 1.e-14));
+  /* an exposure of ln 2 halves the non-aromatic share */
+  assert(approx(kiara_dust_aromatic_update(.2, 1., 1., log(2.)), .6, 1.e-14));
+  /* new carbon and UV together: dilution, then aromatisation */
+  assert(approx(kiara_dust_aromatic_update(1., 1., 4., log(2.)), .625, 1.e-14));
+  /* no carbon, or a share out of range */
+  assert(kiara_dust_aromatic_update(.4, 0., 0., 1.) == .4);
+  assert(kiara_dust_aromatic_update(1.5, 1., 1., 0.) == 1.);
+  assert(kiara_dust_aromatic_update(-.5, 1., 1., 0.) == 0.);
+}
+
 /* Li et al. (2021), Eq. 15, and Hirashita & Yan (2009), Eq. 8, evaluated
  * here from their published forms */
 static void check_velocities(void) {
@@ -296,6 +313,7 @@ int main(void) {
   double radius[N];
   check_composition();
   check_velocities();
+  check_aromatic_update();
   for (int irregular = 0; irregular < 2; ++irregular) {
     assert(kiara_dust_grid_logarithmic(1.e-3, 1., radius));
     if (irregular)
@@ -307,6 +325,9 @@ int main(void) {
     check_sn_shrink_ha19(radius);
     check_collisions(radius);
   }
-  printf("PASS dust composition, SN shrink and grain collisions: %d bins\n", N);
+  printf(
+      "PASS dust composition, SN shrink, aromatic carbon and grain "
+      "collisions: %d bins\n",
+      N);
   return 0;
 }

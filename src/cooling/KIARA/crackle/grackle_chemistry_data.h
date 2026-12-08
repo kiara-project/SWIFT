@@ -204,6 +204,7 @@ typedef struct
   int use_dust_evol; // Activates the model
   double dust_destruction_eff;
   int dust_shock_destruction_model; // size bins: 0 = every grain loses the same mass fraction, 1 = Hirashita & Aoyama (2019) eps(a)
+  double dust_aromatisation_time_Myr; // size bins: UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked
   double sne_coeff;
   double sne_shockspeed;
   double dust_grainsize;

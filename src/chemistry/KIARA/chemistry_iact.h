@@ -760,6 +760,17 @@ __attribute__((always_inline)) INLINE static void firehose_evolve_particle_sym(
         chj->dZ_dust_bins_dt[m][b] +=
             ((pjj_weight - 1.f) * Mb_j + pij_weight * Mb_i) * rate_j;
       }
+    /* The aromatic carbon dust moves with the carbon dust */
+    const float Ma_i = pi->cooling_data.dust_aromatic_fraction *
+                       pi->cooling_data.dust_mass_fraction[dust_element_C] *
+                       pi_dust_mass;
+    const float Ma_j = pj->cooling_data.dust_aromatic_fraction *
+                       pj->cooling_data.dust_mass_fraction[dust_element_C] *
+                       pj_dust_mass;
+    chi->dZ_dust_aromatic_dt +=
+        ((pii_weight - 1.f) * Ma_i + pji_weight * Ma_j) * rate_i;
+    chj->dZ_dust_aromatic_dt +=
+        ((pjj_weight - 1.f) * Ma_j + pij_weight * Ma_i) * rate_j;
   }
 #endif
 
@@ -976,6 +987,14 @@ __attribute__((always_inline)) INLINE static void runner_iact_diffusion(
                              &pj->cooling_data.dust_size_distribution[0][0],
                              &chi->dZ_dust_bins_dt[0][0],
                              &chj->dZ_dust_bins_dt[0][0]);
+      /* The aromatic carbon dust, per unit dust mass as the bins */
+      const float a_i = pi->cooling_data.dust_aromatic_fraction *
+                        pi->cooling_data.dust_mass_fraction[dust_element_C];
+      const float a_j = pj->cooling_data.dust_aromatic_fraction *
+                        pj->cooling_data.dust_mass_fraction[dust_element_C];
+      chemistry_diffuse_pair(1, coef_i, coef_j, Di, Dj, &a_i, &a_j,
+                             &chi->dZ_dust_aromatic_dt,
+                             &chj->dZ_dust_aromatic_dt);
 #endif
     }
 #endif
@@ -1045,6 +1064,12 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_diffusion(
                              Dj, &pi->cooling_data.dust_size_distribution[0][0],
                              &pj->cooling_data.dust_size_distribution[0][0],
                              &chi->dZ_dust_bins_dt[0][0], NULL);
+      const float a_i = pi->cooling_data.dust_aromatic_fraction *
+                        pi->cooling_data.dust_mass_fraction[dust_element_C];
+      const float a_j = pj->cooling_data.dust_aromatic_fraction *
+                        pj->cooling_data.dust_mass_fraction[dust_element_C];
+      chemistry_diffuse_pair(1, coef_i, 0.f, Di, Dj, &a_i, &a_j,
+                             &chi->dZ_dust_aromatic_dt, NULL);
 #endif
     }
 #endif

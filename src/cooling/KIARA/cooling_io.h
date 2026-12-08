@@ -85,6 +85,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_grain_velocity_mach_warm);
   io_write_attribute_i(h_grp, "KIARA dust shock destruction model",
                        cooling->dust_shock_destruction_model);
+  io_write_attribute_d(h_grp, "KIARA dust aromatisation time at G0=1 [Myr]",
+                       cooling->dust_aromatisation_time_Myr);
 #endif
 }
 #endif
@@ -426,6 +428,13 @@ __attribute__((always_inline)) INLINE static int cooling_write_particles(
       "Silicate dust mass in each grain-size bin; the bin radii are in the "
       "SubgridScheme metadata.");
   num++;
+
+  list[num] = io_make_output_field(
+      "DustAromaticFractions", FLOAT, 1, UNIT_CONV_NO_UNITS, 0.f, parts,
+      cooling_data.dust_aromatic_fraction,
+      "Aromatic share of the carbonaceous dust mass (the 2175 A bump "
+      "carrier); 1 without KIARACooling:dust_aromatisation_time_Myr.");
+  num++;
 #endif
 
   list[num] =
@@ -619,6 +628,11 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   if (cooling->dust_shock_destruction_model != 0 &&
       cooling->dust_shock_destruction_model != 1)
     error("KIARACooling:dust_shock_destruction_model must be 0 or 1");
+  cooling->dust_aromatisation_time_Myr = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_aromatisation_time_Myr", 0.);
+  if (!(cooling->dust_aromatisation_time_Myr >= 0.) ||
+      !isfinite(cooling->dust_aromatisation_time_Myr))
+    error("KIARACooling:dust_aromatisation_time_Myr must be >= 0");
 #endif
 
   cooling->H2_isrf_dissociation = parser_get_opt_param_int(

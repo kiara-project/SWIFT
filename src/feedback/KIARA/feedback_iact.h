@@ -794,6 +794,9 @@ feedback_do_chemical_enrichment_of_gas_around_star(
   const double *source_shape =
       fb_props->dust_source_shape[si->feedback_data.dust_source_agb];
   double bin_mass[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS];
+  const double carbon_before =
+      pj->cooling_data.dust_mass_fraction[dust_element_C] *
+      pj->cooling_data.dust_mass;
   kiara_dust_bin_masses(pj->cooling_data.dust_size_distribution,
                         pj->cooling_data.dust_mass,
                         pj->cooling_data.dust_mass_fraction[dust_element_C],
@@ -874,6 +877,13 @@ feedback_do_chemical_enrichment_of_gas_around_star(
                                                        (1. - f_C) * dust};
     kiara_dust_set_distribution(pj->cooling_data.dust_size_distribution,
                                 bin_mass, m_material, source_shape);
+
+    /* The star's carbon dust is not aromatic: it dilutes the aromatic share */
+    if (fb_props->dust_aromatic_tracking &&
+        m_material[kiara_dust_carbonaceous] > carbon_before)
+      pj->cooling_data.dust_aromatic_fraction *=
+          (float)(fmax(carbon_before, 0.) /
+                  m_material[kiara_dust_carbonaceous]);
   }
 #endif
 

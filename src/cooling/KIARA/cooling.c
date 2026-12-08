@@ -263,6 +263,8 @@ void cooling_first_init_part(const struct phys_const *restrict phys_const,
   }
 #if KIARA_DUST_N_BINS > 0
   kiara_dust_distribution_zero(p->cooling_data.dust_size_distribution);
+  p->cooling_data.dust_aromatic_fraction =
+      cooling->dust_aromatisation_time_Myr > 0. ? 0.f : 1.f;
 #endif
 
   p->cooling_data.dust_temperature = 0.f;
@@ -373,6 +375,11 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
           cooling->dust_shock_destruction_model == 1
               ? "size-dependent, Hirashita & Aoyama (2019, Eq. 10)"
               : "the same mass fraction of every grain");
+  if (cooling->dust_aromatisation_time_Myr > 0.)
+    message("Carbon dust aromatisation by UV: %g Myr at G0 = 1",
+            cooling->dust_aromatisation_time_Myr);
+  else
+    message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
 #endif
   message("Thermal time = %g", cooling->thermal_time);
   message("Specific Heating Rates flag = %i",
@@ -1312,6 +1319,7 @@ static void cooling_dust_bins_to_crackle(
   for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)
     for (int i = 0; i < KIARA_DUST_N_BINS; i++)
       gp->dust_bins[m][i] = rows[m][i];
+  gp->dust_aromatic_fraction = p->cooling_data.dust_aromatic_fraction;
   gp->dust_grain_sizes = cooling->dust_grain_sizes;
   gp->dust_area_factor = kiara_dust_area_factor(
       cooling->dust_grain_sizes,
@@ -1496,6 +1504,7 @@ void cooling_copy_to_crackle(
 #if KIARA_DUST_N_BINS > 0
     for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)
       for (int i = 0; i < KIARA_DUST_N_BINS; i++) gp->dust_bins[m][i] = 0.;
+    gp->dust_aromatic_fraction = p->cooling_data.dust_aromatic_fraction;
     gp->dust_grain_sizes = cooling->dust_grain_sizes;
     gp->dust_area_factor = 1.;
 #endif
@@ -1603,6 +1612,7 @@ void cooling_copy_from_crackle(const grackle_part_data *gp, struct part *p,
       for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)
         for (int i = 0; i < KIARA_DUST_N_BINS; i++)
           p->cooling_data.dust_size_distribution[m][i] = gp->dust_bins[m][i];
+      p->cooling_data.dust_aromatic_fraction = gp->dust_aromatic_fraction;
 #endif
     } else {
       for (int d = 0; d < dust_element_count; d++) {
@@ -3551,8 +3561,11 @@ void cooling_set_crackle_dust_parameters(
 #if KIARA_DUST_N_BINS > 0
     chemistry->dust_shock_destruction_model =
         cooling->dust_shock_destruction_model;
+    chemistry->dust_aromatisation_time_Myr =
+        cooling->dust_aromatisation_time_Myr;
 #else
     chemistry->dust_shock_destruction_model = 0;
+    chemistry->dust_aromatisation_time_Myr = 0.;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;

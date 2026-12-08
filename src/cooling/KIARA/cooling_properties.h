@@ -219,6 +219,10 @@ struct cooling_function_data {
    * Aoyama (2019, Eq. 10), the same total loss taken mostly from small grains
    */
   int dust_shock_destruction_model;
+
+  /*! UV aromatisation time of carbonaceous dust at G0 = 1 (Myr); 0 = no
+   * tracking (all carbon dust aromatic) */
+  double dust_aromatisation_time_Myr;
 #endif
 
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:

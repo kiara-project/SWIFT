@@ -446,6 +446,11 @@ struct feedback_props {
   /*! Normalised mass spectra of the dust from SNII (0) and AGB stars (1) on
    * the grain-size grid (Li et al. 2021) */
   double dust_source_shape[2][KIARA_DUST_N_BINS];
+
+  /*! Is the aromatic share of the carbon dust tracked
+   * (KIARACooling:dust_aromatisation_time_Myr > 0)? Stellar carbon dust is
+   * then not aromatic. */
+  int dust_aromatic_tracking;
 #endif
 #endif
 

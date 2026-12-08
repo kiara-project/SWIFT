@@ -138,6 +138,7 @@ typedef struct
   /* Size-resolved dust: fraction of the dust mass in each material (carbonaceous, silicate) and grain-size bin, the bin
    * radii (micron), and the grain surface area per dust mass relative to 0.1 micron grains (0.1 micron / a_eff) */
   double dust_bins[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS];
+  double dust_aromatic_fraction;  // aromatic share of the carbonaceous dust
   const double *dust_grain_sizes;
   double dust_area_factor;
 #endif

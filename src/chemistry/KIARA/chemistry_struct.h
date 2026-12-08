@@ -252,6 +252,10 @@ struct chemistry_part_data {
    * size bin from diffusion and Firehose mixing. Only its shape is used: the
    * amounts are those of dZ_dust_dt and dm_dust_Z */
   float dZ_dust_bins_dt[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS];
+
+  /*! The same for the aromatic carbon dust, which moves with the carbon
+   * dust's bins */
+  float dZ_dust_aromatic_dt;
 #endif
 #endif
 

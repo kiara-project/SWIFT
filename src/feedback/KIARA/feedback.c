@@ -2016,6 +2016,9 @@ void feedback_props_init(struct feedback_props *fp,
     kiara_dust_read_source(params, /*agb=*/0, radius, fp->dust_source_shape[0]);
     kiara_dust_read_source(params, /*agb=*/1, radius, fp->dust_source_shape[1]);
   }
+  fp->dust_aromatic_tracking =
+      parser_get_opt_param_double(
+          params, "KIARACooling:dust_aromatisation_time_Myr", 0.) > 0.;
 #endif
 #endif
 

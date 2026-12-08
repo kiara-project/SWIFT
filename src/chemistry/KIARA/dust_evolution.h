@@ -162,6 +162,35 @@ static inline double kiara_dust_growth_shift(
   return da;
 }
 
+/**
+ * @brief The aromatic share of the carbonaceous dust after a step.
+ *
+ * Carbon dust condensed by AGB stars and carbon accreted in the ISM is
+ * aliphatic/amorphous, without the 2175 A bump; UV photons convert it into
+ * aromatic carbon, the bump carrier (e.g. Jones et al. 2013; Hirashita &
+ * Murga 2020): df/dt = (1 - f) G0 / tau. Destruction removes aromatic and
+ * other carbon alike, so it leaves f unchanged, while new carbon dilutes it.
+ *
+ * @param f The aromatic share of the carbon dust before the step.
+ * @param carbon_kept The old carbon dust that survived the step's destruction.
+ * @param carbon_new The carbon dust after the step, including new carbon (same
+ * units as carbon_kept).
+ * @param uv_exposure G0 dt / tau over the step.
+ * @return The aromatic share after the step, in [0, 1].
+ */
+static inline double kiara_dust_aromatic_update(const double f,
+                                                const double carbon_kept,
+                                                const double carbon_new,
+                                                const double uv_exposure) {
+  double share = fmin(fmax(f, 0.), 1.);
+  if (!(carbon_new > 0.)) return share;
+  /* New (non-aromatic) carbon dilutes the aromatic share */
+  if (carbon_kept < carbon_new) share *= fmax(carbon_kept, 0.) / carbon_new;
+  /* UV aromatisation of the rest */
+  if (uv_exposure > 0.) share = 1. - (1. - share) * exp(-uv_exposure);
+  return fmin(fmax(share, 0.), 1.);
+}
+
 #endif /* KIARA_DUST_N_BINS > 0 */
 
 #endif

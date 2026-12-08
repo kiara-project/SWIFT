@@ -98,6 +98,18 @@ the same rate, which crackle's rates give for 0.1 micron grains:
   grain) moves the dust from large to small grains; the size-dependent loss
   works the other way and needs shattering to balance it.
 
+With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
+tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of
+the 2175 A extinction bump (snapshot field ``DustAromaticFractions``). Carbon
+dust from AGB stars and carbon accreted in the ISM are taken to be aliphatic
+or amorphous (no bump), and the interstellar UV converts them into aromatic
+carbon at the rate :math:`df/dt = (1 - f)\,G_0/\tau`, with :math:`G_0` the
+particle's radiation field in Habing units and :math:`\tau` the parameter
+(e.g. Jones et al. 2013; Hirashita & Murga 2020). New carbon dilutes
+:math:`f`, destruction and collisions leave it unchanged, and it moves with
+the carbon dust in diffusion and wind mixing. With 0 (the default) it is not
+tracked and all carbon dust counts as aromatic.
+
 The mass destroyed in each material is taken from its elements in proportion
 to their dust masses, and after crackle's per-element limits each material's
 bins are rescaled to its dust mass, so that the bins always agree with the
