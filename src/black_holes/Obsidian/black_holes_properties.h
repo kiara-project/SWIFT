@@ -309,13 +309,13 @@ struct black_holes_props {
   /*! The mass loading of the ADAF wind */
   float adaf_wind_mass_loading;
 
-  /*! eps_f for the ADAF mode */
+  /*! eps_f for the ADAF mode (the high-z value if adaf_z_scaling > 0) */
   float adaf_coupling;
 
-  /*! Maximum eps_f for the ADAF mode when scaling with (1+z) */
-  float adaf_max_coupling;
+  /*! z=0 eps_f for the ADAF mode when scaling with (1+z) */
+  float adaf_coupling_z0;
 
-  /*! Power-law scaling of adaf_coupling with (1+z) */
+  /*! Power-law scaling of the ADAF coupling with (1+z) */
   float adaf_z_scaling;
 
   /*! f_acc for the ADAF mode */
@@ -1461,17 +1461,34 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->adaf_coupling =
       parser_get_param_float(params, "ObsidianAGN:adaf_coupling");
-  bp->adaf_max_coupling = parser_get_opt_param_float(
-      params, "ObsidianAGN:adaf_max_coupling", bp->adaf_coupling);
   bp->adaf_z_scaling =
       parser_get_opt_param_float(params, "ObsidianAGN:adaf_z_scaling", 0.f);
-  if (bp->adaf_z_scaling > 0. &&
-      bp->adaf_max_coupling <= fabs(bp->adaf_coupling)) {
-    error(
-        "adaf_z_scaling (%g) has no effect since adaf_max_coupling (%g) <= "
-        "adaf_coupling (%g); set adaf_max_coupling > adaf_coupling or else "
-        "set adaf_z_scaling = 0.",
-        bp->adaf_z_scaling, bp->adaf_max_coupling, bp->adaf_coupling);
+  bp->adaf_coupling_z0 = fabs(bp->adaf_coupling);
+  if (bp->adaf_z_scaling > 0.f) {
+    /* adaf_coupling used to be the z=0 value, scaled up to adaf_max_coupling;
+     * it is now the high-z value, falling to adaf_coupling_z0 at z=0 */
+    if (parser_get_opt_param_float(params, "ObsidianAGN:adaf_max_coupling",
+                                   -1.f) >= 0.f)
+      error(
+          "ObsidianAGN:adaf_max_coupling has been removed. With "
+          "adaf_z_scaling > 0, adaf_coupling is now the high-z (maximum) "
+          "coupling and adaf_coupling_z0 the z=0 value.");
+    bp->adaf_coupling_z0 =
+        parser_get_param_float(params, "ObsidianAGN:adaf_coupling_z0");
+    if (bp->adaf_coupling_z0 <= 0.f ||
+        bp->adaf_coupling_z0 >= fabs(bp->adaf_coupling))
+      error(
+          "ObsidianAGN:adaf_coupling_z0 (%g) must be > 0 and < adaf_coupling "
+          "(%g) when adaf_z_scaling > 0.",
+          bp->adaf_coupling_z0, fabs(bp->adaf_coupling));
+    if (engine_rank == 0)
+      message(
+          "ADAF coupling (and jet efficiency) falls from %g at z >= %.2f to "
+          "%g at z=0 as (1+z)^%g.",
+          fabs(bp->adaf_coupling),
+          pow(fabs(bp->adaf_coupling) / bp->adaf_coupling_z0,
+              1. / bp->adaf_z_scaling) - 1.,
+          bp->adaf_coupling_z0, bp->adaf_z_scaling);
   }
   bp->quasar_coupling =
       parser_get_param_float(params, "ObsidianAGN:quasar_coupling");

@@ -314,9 +314,9 @@ ObsidianAGN:
   # prediction). Needed to quench: self-consistent jets (0, with nonzero adaf_torque_phi_factor) spin BHs down to
   # a~0.1 and are 1-2 dex weaker.
   torque_accretion_max_radius_softening: 1.0            # Torque accretion only from cold gas within this many Plummer softenings
-  adaf_coupling:                        0.2             # How much of the energy couples to the medium (at z=0). <1
-  adaf_max_coupling:                    1.0             # Maximum coupling value, only used if adaf_z_scaling>0.
-  adaf_z_scaling:                       0.             # power-law scaling of adaf_coupling value with (1+z) (default=0; adaf_coupling capped at 1)
+  adaf_coupling:                        0.2             # How much of the energy couples to the medium (the high-z value if adaf_z_scaling>0). <1
+  adaf_coupling_z0:                     0.1             # z=0 coupling, only used if adaf_z_scaling>0 (must be < adaf_coupling)
+  adaf_z_scaling:                       0.             # coupling = min(adaf_coupling_z0*(1+z)^adaf_z_scaling, adaf_coupling); also scales the jet efficiency (default=0: off)
   adaf_disk_efficiency:                 0.5             # Constant value from Benson & Babul 2009 Fig. 7
   adaf_wind_speed_km_s:                 -2000.           # Wind speed for ADAF kick, or if <0 it is the max speed
   adaf_wind_dir:                        3             # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards

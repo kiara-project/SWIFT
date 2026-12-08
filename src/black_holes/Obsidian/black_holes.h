@@ -298,11 +298,13 @@ __attribute__((always_inline)) INLINE static void black_holes_evolve_spin(
 }
 
 /**
- * @brief Redshift boost of the ADAF coupling relative to adaf_coupling.
+ * @brief Redshift scaling of the ADAF coupling relative to adaf_coupling.
  *
- * The coupling is min(adaf_coupling * (1+z)^adaf_z_scaling,
- * adaf_max_coupling); this returns that value divided by adaf_coupling,
- * so it can also be applied to the jet efficiency.
+ * adaf_coupling is the full (high-redshift) coupling. With adaf_z_scaling > 0
+ * the coupling is min(adaf_coupling_z0 * (1+z)^adaf_z_scaling, adaf_coupling),
+ * falling to adaf_coupling_z0 at z=0. This returns that value divided by
+ * adaf_coupling (<= 1), which also scales the jet efficiency, so the jets are
+ * at full power at high z and weaker at low z.
  *
  * @param props The properties of the black hole scheme.
  * @param cosmo The current cosmological model.
@@ -313,8 +315,9 @@ get_black_hole_adaf_z_scaling(const struct black_holes_props *props,
   const double coupling = fabs(props->adaf_coupling);
   if (props->adaf_z_scaling <= 0.f || coupling <= 0.) return 1.;
 
-  const double boosted = coupling * pow(1. + cosmo->z, props->adaf_z_scaling);
-  return fmin(boosted, props->adaf_max_coupling) / coupling;
+  const double scaled =
+      props->adaf_coupling_z0 * pow(1. + cosmo->z, props->adaf_z_scaling);
+  return fmin(scaled, coupling) / coupling;
 }
 
 /**
@@ -667,10 +670,11 @@ get_black_hole_accretion_factor(const struct black_holes_props *props,
               ? props->adaf_f_accretion_reference_jet_efficiency
               : get_black_hole_jet_efficiency(bp, props);
 
-      /* Scale jet efficiency with the ADAF coupling, as for the jet itself */
+      /* Not scaled with the ADAF z-scaling: with psi_jet,sub >> 1 that would
+       * make M_dot,acc ~ 1/scaling and cancel the scaling of the jet and ADAF
+       * energies for a given inflow, only changing the BH growth */
       const float jet_subgrid_mass_loading =
           2.f * jet_efficiency_subgrid *
-          get_black_hole_adaf_z_scaling(props, cosmo) *
           (phys_const->const_speed_light_c / jet_subgrid_velocity) *
           (phys_const->const_speed_light_c / jet_subgrid_velocity);
       /* f_acc = 1 / (1 + psi_jet,sub + psi_ADAF), as in the props setup */
@@ -2180,7 +2184,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->radiative_luminosity > lum_thresh_always_jet) {
 
     float jet_velocity = black_hole_compute_jet_velocity(bp, cosmo, props);
-    /* If ADAF coupling is variable, scale jet efficiency by same factor */
+    /* If the ADAF coupling falls with redshift, so does the jet efficiency */
     const float jet_efficiency =
         get_black_hole_jet_efficiency(bp, props) *
         get_black_hole_adaf_z_scaling(props, cosmo);
