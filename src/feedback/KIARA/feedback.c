@@ -1967,8 +1967,10 @@ void feedback_props_init(struct feedback_props *fp,
 
   fp->cold_wind_internal_energy = parser_get_opt_param_double(
       params, "KIARAFeedback:cold_wind_temperature_K", 1.e4);
-  if (fp->cold_wind_internal_energy <= 0.) {
-    error("KIARAFeedback:cold_wind_temperature_K must be strictly positive.");
+  if (fp->cold_wind_internal_energy < 0.) {
+    error(
+        "KIARAFeedback:cold_wind_temperature_K must be >= 0 (0 = winds keep "
+        "their own temperature).");
   }
   fp->hot_wind_internal_energy = parser_get_opt_param_double(
       params, "KIARAFeedback:hot_wind_temperature_K", 1.e4);
