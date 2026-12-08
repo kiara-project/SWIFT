@@ -501,6 +501,12 @@ firehose_compute_mass_exchange(
     mixing_layer_time = mixing_layer_time_j;
   }
 
+  /* chi is the stream-to-ambient density contrast (pressure equilibrium).
+   * The growth rate is for a stream denser than its surroundings (chi >= 1,
+   * Mandelker et al.); a stream hotter than the ambient gas does not grow
+   * faster than one in pressure and temperature balance with it. */
+  chi = max(chi, 1.f);
+
   /* This should never happen. */
   if (dt <= 0.) return 0.f;
 
@@ -866,6 +872,32 @@ runner_iact_diffusion_pair_coefficient(const float r2, const float hi,
 }
 
 /**
+ * @brief Diffusion update of n contiguous quantities for a pair:
+ * d_k = fi x_i[k] - fj x_j[k], y_i[k] += c_i d_k, y_j[k] -= c_j d_k.
+ *
+ * Written as a flat loop over restrict pointers so that it vectorises; the
+ * element and dust-bin loops are otherwise unrolled into scalar code inside
+ * the neighbour loops. y_j may be NULL (non-symmetric case).
+ */
+__attribute__((always_inline)) INLINE static void chemistry_diffuse_pair(
+    const int n, const float c_i, const float c_j, const float f_i,
+    const float f_j, const float *restrict x_i, const float *restrict x_j,
+    float *restrict y_i, float *restrict y_j) {
+
+  if (y_j != NULL) {
+#pragma GCC ivdep
+    for (int k = 0; k < n; k++) {
+      const float d = f_i * x_i[k] - f_j * x_j[k];
+      y_i[k] += c_i * d;
+      y_j[k] -= c_j * d;
+    }
+  } else {
+#pragma GCC ivdep
+    for (int k = 0; k < n; k++) y_i[k] += c_i * (f_i * x_i[k] - f_j * x_j[k]);
+  }
+}
+
+/**
  * @brief do metal diffusion computation in the <FORCE LOOP>
  * (symmetric version)
  *
@@ -922,12 +954,9 @@ __attribute__((always_inline)) INLINE static void runner_iact_diffusion(
     chi->dZ_dt_total += coef_i * dZ_ij_tot;
     chj->dZ_dt_total -= coef_j * dZ_ij_tot;
 
-    for (int elem = 0; elem < chemistry_element_count; elem++) {
-      const float dZ_ij =
-          chi->metal_mass_fraction[elem] - chj->metal_mass_fraction[elem];
-      chi->dZ_dt[elem] += coef_i * dZ_ij;
-      chj->dZ_dt[elem] -= coef_j * dZ_ij;
-    }
+    chemistry_diffuse_pair(chemistry_element_count, coef_i, coef_j, 1.f, 1.f,
+                           chi->metal_mass_fraction, chj->metal_mass_fraction,
+                           chi->dZ_dt, chj->dZ_dt);
 
 #if COOLING_GRACKLE_MODE >= 2
     /* Diffuse dust as a passive scalar per element (dust mass in the element
@@ -935,22 +964,18 @@ __attribute__((always_inline)) INLINE static void runner_iact_diffusion(
     const float Di = pi->cooling_data.dust_mass / mi;
     const float Dj = pj->cooling_data.dust_mass / mj;
     if (Di > 0.f || Dj > 0.f) {
-      for (int d = 0; d < dust_element_count; d++) {
-        const float dZd_ij = Di * pi->cooling_data.dust_mass_fraction[d] -
-                             Dj * pj->cooling_data.dust_mass_fraction[d];
-        chi->dZ_dust_dt[d] += coef_i * dZd_ij;
-        chj->dZ_dust_dt[d] -= coef_j * dZd_ij;
-      }
+      chemistry_diffuse_pair(dust_element_count, coef_i, coef_j, Di, Dj,
+                             pi->cooling_data.dust_mass_fraction,
+                             pj->cooling_data.dust_mass_fraction,
+                             chi->dZ_dust_dt, chj->dZ_dust_dt);
 #if KIARA_DUST_N_BINS > 0
       /* The same for the dust in each material and size bin (its shape) */
-      for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)
-        for (int b = 0; b < KIARA_DUST_N_BINS; b++) {
-          const float dZb_ij =
-              Di * pi->cooling_data.dust_size_distribution[m][b] -
-              Dj * pj->cooling_data.dust_size_distribution[m][b];
-          chi->dZ_dust_bins_dt[m][b] += coef_i * dZb_ij;
-          chj->dZ_dust_bins_dt[m][b] -= coef_j * dZb_ij;
-        }
+      chemistry_diffuse_pair(KIARA_DUST_N_DISTRIBUTION_VALUES, coef_i, coef_j,
+                             Di, Dj,
+                             &pi->cooling_data.dust_size_distribution[0][0],
+                             &pj->cooling_data.dust_size_distribution[0][0],
+                             &chi->dZ_dust_bins_dt[0][0],
+                             &chj->dZ_dust_bins_dt[0][0]);
 #endif
     }
 #endif
@@ -1003,27 +1028,23 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_diffusion(
         chi->metal_mass_fraction_total - chj->metal_mass_fraction_total;
     chi->dZ_dt_total += coef_i * dZ_ij_tot;
 
-    for (int elem = 0; elem < chemistry_element_count; elem++) {
-      const float dZ_ij =
-          chi->metal_mass_fraction[elem] - chj->metal_mass_fraction[elem];
-      chi->dZ_dt[elem] += coef_i * dZ_ij;
-    }
+    chemistry_diffuse_pair(chemistry_element_count, coef_i, 0.f, 1.f, 1.f,
+                           chi->metal_mass_fraction, chj->metal_mass_fraction,
+                           chi->dZ_dt, NULL);
 
 #if COOLING_GRACKLE_MODE >= 2
     const float Di = pi->cooling_data.dust_mass / hydro_get_mass(pi);
     const float Dj = pj->cooling_data.dust_mass / mj;
     if (Di > 0.f || Dj > 0.f) {
-      for (int d = 0; d < dust_element_count; d++) {
-        const float dZd_ij = Di * pi->cooling_data.dust_mass_fraction[d] -
-                             Dj * pj->cooling_data.dust_mass_fraction[d];
-        chi->dZ_dust_dt[d] += coef_i * dZd_ij;
-      }
+      chemistry_diffuse_pair(dust_element_count, coef_i, 0.f, Di, Dj,
+                             pi->cooling_data.dust_mass_fraction,
+                             pj->cooling_data.dust_mass_fraction,
+                             chi->dZ_dust_dt, NULL);
 #if KIARA_DUST_N_BINS > 0
-      for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)
-        for (int b = 0; b < KIARA_DUST_N_BINS; b++)
-          chi->dZ_dust_bins_dt[m][b] +=
-              coef_i * (Di * pi->cooling_data.dust_size_distribution[m][b] -
-                        Dj * pj->cooling_data.dust_size_distribution[m][b]);
+      chemistry_diffuse_pair(KIARA_DUST_N_DISTRIBUTION_VALUES, coef_i, 0.f, Di,
+                             Dj, &pi->cooling_data.dust_size_distribution[0][0],
+                             &pj->cooling_data.dust_size_distribution[0][0],
+                             &chi->dZ_dust_bins_dt[0][0], NULL);
 #endif
     }
 #endif

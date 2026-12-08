@@ -87,7 +87,16 @@ the same rate, which crackle's rates give for 0.1 micron grains:
   ``da = 0.1 micron dt / t_sput(0.1 micron)``; grains smaller than ``da`` are
   destroyed;
 * SN shocks: every grain loses the fraction of its mass that the
-  (size-independent) shock destruction removes.
+  (size-independent) shock destruction removes; or, with
+  ``KIARACooling:dust_shock_destruction_model: 1``, the same total is taken
+  with the size-dependent efficiency of Hirashita & Aoyama (2019, equation
+  10), :math:`\epsilon(a) = 1 - \exp(-0.1 \times 0.1\,\mu{\rm m}/a)`: the
+  grains of radius :math:`a` lose a mass fraction proportional to
+  :math:`\epsilon(a)` (at most all of it), keeping their number, so mostly
+  the small grains are destroyed. With the size-independent loss, repeated
+  destruction and regrowth by accretion (which adds the same ``da`` to every
+  grain) moves the dust from large to small grains; the size-dependent loss
+  works the other way and needs shattering to balance it.
 
 The mass destroyed in each material is taken from its elements in proportion
 to their dust masses, and after crackle's per-element limits each material's
@@ -140,10 +149,35 @@ more than 100 times the mean baryon density), and the grain velocities are at
 most ``KIARACooling:dust_collision_velocity_cap`` (1) times the velocity
 dispersion of the gas across the kernel, :math:`H|S|` from the trace-free
 velocity shear :math:`S` of the Smagorinsky diffusion (no cap if diffusion is
-off; 0 also switches the cap off). In the subgrid ISM the collisions happen
-in the cold phase, at the density and temperature that crackle uses, where
-the grains are slow and mostly coagulate; shattering happens in the warm and
-hot ISM.
+off; 0 also switches the cap off).
+
+In the subgrid ISM, the collisions happen by default in the cold phase, at the
+density and temperature that crackle uses. There Li et al.'s grain velocities
+are far below the 2 km/s shattering threshold, so the grains only coagulate.
+With ``KIARACooling:dust_collision_phases: 1``, the dust spends the cold mass
+fraction :math:`f_c` of each step at cold-phase conditions and the rest at
+warm-phase conditions, as grains cycling between the phases would. The warm
+phase is on the warm-ISM equation of state (``subgrid_threshold_T_K``) in
+pressure balance with the clouds, :math:`\rho_w u_w = \rho u`, and has the same
+dust-to-gas ratio.
+
+``KIARACooling:dust_grain_velocity_model: 1`` replaces Li et al.'s velocities
+by those of Hirashita & Aoyama (2019, equation 18), for grains coupled to a
+Kolmogorov cascade whose largest eddies move at Mach number :math:`M`:
+
+.. math::
+   \sigma_{\rm gr} = 1.1\,{\rm km\,s^{-1}}\, M^{3/2}
+   \left(\frac{a}{0.1\,\mu{\rm m}}\right)^{1/2}
+   \left(\frac{T}{10^4\,{\rm K}}\right)^{1/4}
+   \left(\frac{n_{\rm H}}{1\,{\rm cm^{-3}}}\right)^{-1/4}
+   \left(\frac{\rho_{\rm gr}}{3.5\,{\rm g\,cm^{-3}}}\right)^{1/2}.
+
+:math:`M` is ``KIARACooling:dust_grain_velocity_mach_cold`` (1) in the cold
+phase and ``dust_grain_velocity_mach_warm`` (3) in the warm phase and in ISM
+gas without a cold phase, the values Hirashita & Aoyama adopt for dense clouds
+and for shattering in the diffuse ISM. Larson's law makes the velocities of
+grains deep in the cascade, whose stopping time is short, much smaller than
+the Kolmogorov form, by 10 to 100 times in the ISM.
 
 ``KIARACooling:dust_coagulation`` and ``KIARACooling:dust_shattering`` (both 1
 by default) switch the two processes.

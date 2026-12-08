@@ -78,8 +78,13 @@ black_holes_max_merging_distance2(const struct bpart *bi,
 /**
  * @brief Set direction of black hole feedback kick
  *
+ * Along an axis (dir_flag 1, 2, 4), the kick points away from the BH: its
+ * sign is that of (x_gas - x_BH) . axis, so the gas on either side of the
+ * BH is kicked to its own side (bipolar within each step).
+ *
  * @param bi Black hole particle.
  * @param pj Gas particle being kicked.
+ * @param dx Comoving separation (x_BH - x_gas), periodically wrapped.
  * @param ti_current Current integer time value (for random numbers).
  * @param dir_flag Flag to choose direction: 0=random, 1=L_gas, 2=L_BH,
  * 3=outwards, 4=BH spin axis.
@@ -87,11 +92,12 @@ black_holes_max_merging_distance2(const struct bpart *bi,
  */
 __attribute__((always_inline)) INLINE static float
 black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
+                              const float dx[3],
                               const integertime_t ti_current,
                               const int dir_flag, float *dir) {
 
   float kick_dir = 1.f;
-  double random_number = 1.;
+  int along_axis = 0;
   switch (dir_flag) {
     /* Isotropic: one random direction per BH per step (same for all
      * particles, for coherence); theta and phi use independent streams */
@@ -115,9 +121,7 @@ black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
       dir[0] = bi->angular_momentum_gas[0];
       dir[1] = bi->angular_momentum_gas[1];
       dir[2] = bi->angular_momentum_gas[2];
-      random_number =
-          random_unit_interval(bi->id, ti_current, random_number_BH_feedback);
-      kick_dir = (random_number > 0.5) ? 1.f : -1.f;
+      along_axis = 1;
       break;
 
     /* Along the accreted angular momentum of the gas */
@@ -128,16 +132,14 @@ black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
           bi->accreted_angular_momentum[1] + bi->swallowed_angular_momentum[1];
       dir[2] =
           bi->accreted_angular_momentum[2] + bi->swallowed_angular_momentum[2];
-      random_number =
-          random_unit_interval(bi->id, ti_current, random_number_BH_feedback);
-      kick_dir = (random_number > 0.5) ? 1.f : -1.f;
+      along_axis = 1;
       break;
 
     /* Outwards from BH*/
     case 3:
-      dir[0] = pj->x[0] - bi->x[0];
-      dir[1] = pj->x[1] - bi->x[1];
-      dir[2] = pj->x[2] - bi->x[2];
+      dir[0] = -dx[0];
+      dir[1] = -dx[1];
+      dir[2] = -dx[2];
       break;
 
     /* Along the BH spin axis (bipolar) */
@@ -145,14 +147,27 @@ black_hole_set_kick_direction(const struct bpart *bi, const struct part *pj,
       dir[0] = bi->jet_direction[0];
       dir[1] = bi->jet_direction[1];
       dir[2] = bi->jet_direction[2];
-      random_number =
-          random_unit_interval(bi->id, ti_current, random_number_BH_feedback);
-      kick_dir = (random_number > 0.5) ? 1.f : -1.f;
+      along_axis = 1;
       break;
 
     default:
       error("dir_flag=%d but must be 0, 1, 2, 3 or 4", dir_flag);
       break;
+  }
+
+  /* Along an axis: kick away from the BH, to the side the gas is on. Gas
+   * exactly in the mid-plane gets a random side. */
+  if (along_axis) {
+    const float side = -(dx[0] * dir[0] + dx[1] * dir[1] + dx[2] * dir[2]);
+    if (side > 0.f)
+      kick_dir = 1.f;
+    else if (side < 0.f)
+      kick_dir = -1.f;
+    else
+      kick_dir = (random_unit_interval_two_IDs(bi->id, pj->id, ti_current,
+                                               random_number_BH_feedback) > 0.5)
+                     ? 1.f
+                     : -1.f;
   }
 
   return kick_dir;
@@ -199,6 +214,87 @@ __attribute__((always_inline)) INLINE static int black_hole_gas_is_eligible(
 
   /* Gas is eligible for accretion/feedback */
   return 1;
+}
+
+/**
+ * @brief Is this gas particle a decoupled wind that gets its share of the
+ * whole-kernel ADAF energy (ObsidianAGN:adaf_heat_decoupled_gas)?
+ *
+ * Decoupled winds are never eligible for accretion or feedback (see
+ * black_hole_gas_is_eligible()); with this option, non-jet winds with
+ * cooling on are heated and kicked by the ADAF energy like the other kernel
+ * gas, but keep their decoupling. Winds are not in FoF galaxies, so only the
+ * BH has to be in one.
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static int
+black_hole_gas_is_adaf_decoupled_target(
+    const struct bpart *bi, const struct part *pj,
+    const struct black_holes_props *bh_props) {
+
+  return bh_props->adaf_heat_decoupled_gas &&
+         bh_props->adaf_wind_mass_loading == 0.f && pj->decoupled &&
+         !pj->feedback_data.jet_decoupled &&
+         pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
+         bi->galaxy_data.stellar_mass > 0.f;
+}
+
+/**
+ * @brief Feedback selection weight of a gas particle.
+ *
+ * With ObsidianAGN:feedback_weight_r0_softening > 0, the kernel weight times
+ * r0^2 / (r^2 + r0^2), which puts the feedback on the gas nearest the BH and
+ * only reaches further out when there is little eligible gas near it;
+ * otherwise the kernel weight.
+ *
+ * @param wi The kernel weight W(r/h).
+ * @param r2 Comoving square distance to the BH.
+ * @param grav_props The properties of the gravity scheme.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static float black_hole_feedback_weight(
+    const float wi, const float r2, const struct gravity_props *grav_props,
+    const struct black_holes_props *bh_props) {
+
+  if (bh_props->feedback_weight_r0_softening <= 0.f) return wi;
+  const float r0 = bh_props->feedback_weight_r0_softening *
+                   grav_props->epsilon_baryon_cur /
+                   kernel_gravity_softening_plummer_equivalent;
+  const float r02 = r0 * r0;
+  return wi * r02 / (r2 + r02);
+}
+
+/**
+ * @brief Weight of a gas particle in the whole-kernel ADAF energy sharing.
+ */
+__attribute__((always_inline)) INLINE static float black_hole_adaf_weight(
+    const float wi, const float r2, const struct gravity_props *grav_props,
+    const struct black_holes_props *bh_props) {
+
+  return bh_props->feedback_weight_adaf
+             ? black_hole_feedback_weight(wi, r2, grav_props, bh_props)
+             : wi;
+}
+
+/**
+ * @brief Normalised selection weight (Bernoulli probability per unit mass)
+ * of an eligible gas particle for jets, nibbling and wind kicks.
+ */
+__attribute__((always_inline)) INLINE static float
+black_hole_selection_weight(const struct bpart *bi, const float wi,
+                            const float r2,
+                            const struct gravity_props *grav_props,
+                            const struct black_holes_props *bh_props) {
+
+  if (bh_props->feedback_weight_r0_softening > 0.f)
+    return (bi->fb_sel_wt_sum > 0.f)
+               ? black_hole_feedback_weight(wi, r2, grav_props, bh_props) /
+                     bi->fb_sel_wt_sum
+               : 0.f;
+  return (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
 }
 
 /**
@@ -308,6 +404,25 @@ runner_iact_nonsym_bh_gas_density(
   /* weighting for feedback */
   bi->kernel_wt_sum += mj * wi;
 
+  /* Potential at about the kernel edge (recouple_bound_kernel_winds) */
+  bi->kernel_max_potential =
+      max(bi->kernel_max_potential, pj->black_holes_data.potential);
+
+  /* Gas eligible for feedback, as in black_hole_gas_is_eligible(), and
+   * decoupled winds that get ADAF energy (diagnostics) */
+  const int fb_eligible =
+      !pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
+      bi->galaxy_data.stellar_mass > 0.f &&
+      bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass;
+  if (fb_eligible || black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props)) {
+    bi->fb_eligible_mass += mj;
+    bi->fb_eligible_wt_sum +=
+        mj * black_hole_adaf_weight(wi, r2, grav_props, bh_props);
+  }
+  if (fb_eligible)
+    bi->fb_sel_wt_sum +=
+        mj * black_hole_feedback_weight(wi, r2, grav_props, bh_props);
+
   /* Neighbour's (drifted) velocity in the frame of the black hole
    * (we don't include a Hubble term since we are interested in the
    * velocity contribution at the location of the black hole) */
@@ -322,7 +437,7 @@ runner_iact_nonsym_bh_gas_density(
    * (same static cuts as runner_iact_nonsym_bh_gas_repos) */
   if (!pj->decoupled && pj->feedback_data.cooling_shutoff_delay_time <= 0.f &&
       pj->sf_data.SFR > 0.f &&
-      bi->galaxy_data.stellar_mass <= pj->galaxy_data.stellar_mass &&
+      bi->galaxy_data.stellar_mass == pj->galaxy_data.stellar_mass &&
       r2 < black_holes_max_reposition_distance2(bi, bh_props, grav_props))
     bi->num_sf_repos_ngbs++;
 
@@ -468,8 +583,9 @@ runner_iact_nonsym_bh_gas_repos(
       bi->num_sf_repos_ngbs >= bh_props->reposition_min_sf_ngbs)
     return;
 
-  /* Only reposition BH onto gas in a galaxy of same or greater mass */
-  if (bi->galaxy_data.stellar_mass > pj->galaxy_data.stellar_mass) return;
+  /* Only reposition BH onto gas in its own galaxy (not onto a more massive
+   * neighbour: that is what BH mergers are for) */
+  if (bi->galaxy_data.stellar_mass != pj->galaxy_data.stellar_mass) return;
 
   float wi;
 
@@ -485,8 +601,10 @@ runner_iact_nonsym_bh_gas_repos(
       black_holes_max_reposition_distance2(bi, bh_props, grav_props);
 
   /* Is this gas neighbour close enough that we can consider its potential
-     for repositioning? */
-  if (r2 < max_dist_repos2) {
+     for repositioning? With reposition_kernel_fallback, the rest of the
+     kernel gives a fallback target, used only if there is none this close */
+  const int near = (r2 < max_dist_repos2);
+  if (near || bh_props->reposition_kernel_fallback) {
 
     /* Flag to check whether neighbour is slow enough to be considered
      * as repositioning target. Always true if velocity cut is switched off. */
@@ -547,15 +665,312 @@ runner_iact_nonsym_bh_gas_repos(
       }
 
       /* Is the potential lower? */
-      if (potential < bi->reposition.min_potential) {
+      if (near && potential < bi->reposition.min_potential) {
 
         /* Store this as our new best */
         bi->reposition.min_potential = potential;
         bi->reposition.delta_x[0] = -dx[0];
         bi->reposition.delta_x[1] = -dx[1];
         bi->reposition.delta_x[2] = -dx[2];
+      } else if (!near && potential < bi->reposition.min_potential_far) {
+
+        /* Best fallback target in the rest of the kernel */
+        bi->reposition.min_potential_far = potential;
+        bi->reposition.delta_x_far[0] = -dx[0];
+        bi->reposition.delta_x_far[1] = -dx[1];
+        bi->reposition.delta_x_far[2] = -dx[2];
       }
     }
+  }
+}
+
+/**
+ * @brief Energy of the jet heating of a jet particle (physical internal
+ * units), as in runner_iact_nonsym_bh_gas_feedback().
+ *
+ * @param bi The black hole.
+ * @param u_init Physical internal energy of the gas before the heating.
+ * @param mj Mass of the gas particle.
+ * @param jet_ramp Ramp-up of the jet energy above the ADAF mass limit.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static double
+black_holes_jet_heating_energy(const struct bpart *bi, const double u_init,
+                               const double mj, const float jet_ramp,
+                               const struct black_holes_props *bh_props) {
+  double T_jet = bh_props->jet_temperature;
+  if (T_jet < 0.) T_jet = fabs(T_jet) * bi->virial_temperature;
+  const double u_jet = T_jet * bh_props->temp_to_u_factor;
+  return (u_jet > u_init) ? jet_ramp * (u_jet - u_init) * mj : 0.;
+}
+
+/**
+ * @brief Split of the ADAF energy of a jet particle with
+ * adaf_energy_to_jet_particles: it first pays for the jet heating, then adds
+ * to the jet kick in energy up to the ADAF kick speed cap, then heats the
+ * particle up to the ADAF temperature cap; the rest is lost. With
+ * adaf_energy_to_jet_particles 2 all of the rest adds to the jet kick, with
+ * no speed cap, so nothing is lost.
+ *
+ * @param bi The black hole.
+ * @param E ADAF energy of this particle.
+ * @param mj Mass of the gas particle.
+ * @param u_jet Physical internal energy after the jet heating.
+ * @param dE_jet Energy of the jet heating.
+ * @param bh_props The properties of the BH scheme.
+ * @param E_paid (return) Part of the jet heating paid by the ADAF energy.
+ * @param v_add (return) Speed added to the jet kick in energy.
+ * @param E_heat (return) Extra heating above the jet heating.
+ * @param E_lost (return) Energy lost at the temperature cap.
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_adaf_energy_on_jet_particle(
+    const struct bpart *bi, const double E, const double mj,
+    const double u_jet, const double dE_jet,
+    const struct black_holes_props *bh_props, double *E_paid, double *v_add,
+    double *E_heat, double *E_lost) {
+
+  *E_paid = fmin(E, dE_jet);
+  const double E_rest = E - *E_paid;
+  double v = sqrt(2. * E_rest / mj);
+  if (bh_props->adaf_wind_speed != 0.f &&
+      bh_props->adaf_energy_to_jet_particles != 2)
+    v = fmin(v, fabs(bh_props->adaf_wind_speed));
+  *v_add = v;
+  const double E_left = fmax(E_rest - 0.5 * mj * v * v, 0.);
+
+  const double T_max =
+      (bh_props->adaf_maximum_temperature > 0.f)
+          ? bh_props->adaf_maximum_temperature
+          : fabs(bh_props->adaf_maximum_temperature) * bi->virial_temperature;
+  const double u_max = T_max * bh_props->temp_to_u_factor;
+  const double u_new = fmin(u_jet + E_left / mj, u_max);
+  *E_heat = (u_new > u_jet) ? (u_new - u_jet) * mj : 0.;
+  *E_lost = E_left - *E_heat;
+}
+
+/**
+ * @brief Will the jet selection of the swallow loop mark this particle as a
+ * jet particle of this BH (and is it treated as one in the feedback loop)?
+ * Same random draw as in runner_iact_nonsym_bh_gas_swallow().
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param kernel_wt Its normalised jet selection weight
+ * (black_hole_selection_weight()).
+ * @param cosmo The cosmological model.
+ * @param bh_props The properties of the BH scheme.
+ * @param ti_current Current integer time value (for random numbers).
+ */
+__attribute__((always_inline)) INLINE static int black_holes_swallow_will_jet(
+    const struct bpart *bi, const struct part *pj, const float kernel_wt,
+    const struct cosmology *cosmo, const struct black_holes_props *bh_props,
+    const integertime_t ti_current) {
+
+  if (bi->jet_mass_reservoir < bh_props->jet_minimum_reservoir_mass ||
+      bi->ngb_mass < bh_props->jet_minimum_reservoir_mass ||
+      pj->black_holes_data.jet_id >= bi->id ||
+      black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props) <= 0.f)
+    return 0;
+  const float rand_jet = random_unit_interval_two_IDs(
+      bi->id, pj->id, ti_current, random_number_BH_kick);
+  return (rand_jet < bi->jet_mass_reservoir * kernel_wt);
+}
+
+/**
+ * @brief Feedback energy accounting of a jet particle (diagnostics only, no
+ * effect on the gas). Called from the swallow loop when the particle is
+ * marked as a jet particle; with adaf_energy_to_jet_particles it also
+ * accounts the particle's ADAF energy (previous step's, as in
+ * black_holes_account_adaf_feedback()).
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param mj The mass of the gas particle after nibbling.
+ * @param w_adaf The ADAF weight (black_hole_adaf_weight()).
+ * @param cosmo The cosmological model.
+ * @param bh_props The properties of the BH scheme.
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_account_jet_feedback(struct bpart *bi, const struct part *pj,
+                                 const float mj, const float w_adaf,
+                                 const struct cosmology *cosmo,
+                                 const struct black_holes_props *bh_props) {
+
+  const float jet_ramp =
+      black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props);
+  if (jet_ramp <= 0.f) return;
+  const double v_jet =
+      black_hole_compute_jet_velocity(bi, cosmo, bh_props) * sqrt(jet_ramp);
+
+  /* Drifted energy: the swallow loop also sees foreign gas, which has no
+   * xpart */
+  const double u_init = hydro_get_drifted_physical_internal_energy(pj, cosmo);
+  const double dE_jet =
+      black_holes_jet_heating_energy(bi, u_init, mj, jet_ramp, bh_props);
+
+  double E_paid = 0.;
+  if (bh_props->adaf_energy_to_jet_particles &&
+      bh_props->adaf_wind_mass_loading == 0.f &&
+      bi->state == BH_states_adaf && bi->fb_adaf_E_step > 0. &&
+      bi->fb_eligible_wt_sum > 0.f) {
+    const double E = bi->fb_adaf_E_step * mj * w_adaf / bi->fb_eligible_wt_sum;
+    double v_add, E_heat, E_lost;
+    black_holes_adaf_energy_on_jet_particle(bi, E, mj, u_init + dE_jet, dE_jet,
+                                            bh_props, &E_paid, &v_add, &E_heat,
+                                            &E_lost);
+    bi->fb_adaf_E_kick += 0.5 * mj * v_add * v_add;
+    bi->fb_adaf_E_heat += E_paid + E_heat;
+    bi->fb_adaf_E_lost_Tcap += E_lost;
+    if (v_add > 0.) bi->fb_adaf_M_kick += mj;
+  }
+
+  bi->fb_jet_E_kick += 0.5 * mj * v_jet * v_jet;
+  bi->fb_jet_E_heat += dE_jet - E_paid;
+  bi->fb_jet_M_kick += mj;
+}
+
+/**
+ * @brief Feedback energy accounting of the whole-kernel ADAF mode
+ * (diagnostics only, no effect on the gas).
+ *
+ * Splits this particle's share of the ADAF energy into kick, heat and the
+ * parts discarded above the kick speed cap and the heating temperature cap,
+ * with the rules of runner_iact_nonsym_bh_gas_feedback(). Called from the
+ * swallow loop, where the BH can be updated. The swallow loop sees this
+ * step's gas but runs before this step's ADAF energy is computed, so the
+ * previous step's energy is used; the share is normalised with the eligible
+ * gas of the density loop. Jet particles are accounted in
+ * black_holes_account_jet_feedback().
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param mj The mass of the gas particle after nibbling.
+ * @param wi The ADAF weight (black_hole_adaf_weight()).
+ * @param cosmo The cosmological model.
+ * @param bh_props The properties of the BH scheme.
+ * @param floor_props The properties of the entropy floor.
+ * @param ti_current Current integer time value (for random numbers).
+ * @param can_be_jet Can the particle be drawn for a jet?
+ * @param kernel_wt Its normalised jet selection weight
+ * (black_hole_selection_weight()).
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_account_adaf_feedback(
+    struct bpart *bi, const struct part *pj, const float mj, const float wi,
+    const struct cosmology *cosmo,
+    const struct black_holes_props *bh_props,
+    const struct entropy_floor_properties *floor_props,
+    const integertime_t ti_current, const int can_be_jet,
+    const float kernel_wt) {
+
+  if (bi->fb_eligible_wt_sum <= 0.f || bi->fb_adaf_E_step <= 0.) return;
+
+  /* Jet particles: see black_holes_account_jet_feedback() */
+  if (can_be_jet && black_holes_swallow_will_jet(bi, pj, kernel_wt, cosmo,
+                                                 bh_props, ti_current))
+    return;
+
+  const double E = bi->fb_adaf_E_step * mj * wi / bi->fb_eligible_wt_sum;
+  if (E <= 0.) return;
+
+  /* Drifted energy: the swallow loop also sees foreign gas, which has no
+   * xpart */
+  const double u_init = hydro_get_drifted_physical_internal_energy(pj, cosmo);
+
+#if COOLING_GRACKLE_MODE >= 2
+  const int is_ism = (pj->cooling_data.subgrid_temp > 0.f);
+#else
+  const double n_H_cgs =
+      hydro_get_physical_density(pj, cosmo) * bh_props->rho_to_n_cgs;
+  const double T_gas_cgs =
+      u_init / (bh_props->temp_to_u_factor * bh_props->T_K_to_int);
+  const double T_EoS_cgs =
+      entropy_floor_temperature(pj, cosmo, floor_props) / bh_props->T_K_to_int;
+  const int is_ism =
+      (n_H_cgs > bh_props->adaf_heating_n_H_threshold_cgs &&
+       (T_gas_cgs < bh_props->adaf_heating_T_threshold_cgs ||
+        T_gas_cgs < T_EoS_cgs * bh_props->fixed_T_above_EoS_factor)) ||
+      pj->sf_data.SFR > 0.f;
+#endif
+
+  /* adaf_heat_first: heat up to the temperature cap, then kick with the rest
+   * (see runner_iact_nonsym_bh_gas_feedback()) */
+  if (bh_props->adaf_heat_first) {
+    const double T_max =
+        (bh_props->adaf_maximum_temperature > 0.f)
+            ? bh_props->adaf_maximum_temperature
+            : fabs(bh_props->adaf_maximum_temperature) * bi->virial_temperature;
+    const double u_max = T_max * bh_props->temp_to_u_factor;
+    const double E_h = fmin(E, fmax((u_max - u_init) * mj, 0.));
+    bi->fb_adaf_E_heat += E_h;
+    if (E_h > 0.) bi->fb_adaf_M_heat += mj;
+    const double E_rest = E - E_h;
+    if (E_rest <= 0.) return;
+    const float rand_adaf_kick = random_unit_interval_two_IDs(
+        bi->id, pj->id, ti_current, random_number_BH_feedback);
+    if ((bh_props->adaf_kick_all_gas || is_ism) &&
+        bh_props->adaf_kick_factor > rand_adaf_kick) {
+      const double v_kick =
+          fmin(sqrt(2. * E_rest / mj), fabs(bh_props->adaf_wind_speed));
+      const float v_min = bh_props->adaf_wind_min_speed;
+      if (v_min > 0.f && v_kick < v_min) {
+        bi->fb_adaf_E_kick += E_rest;
+        bi->fb_adaf_M_kick += mj * (v_kick * v_kick) / (v_min * v_min);
+      } else {
+        const double E_kick = 0.5 * mj * v_kick * v_kick;
+        bi->fb_adaf_E_kick += E_kick;
+        bi->fb_adaf_M_kick += mj;
+        bi->fb_adaf_E_lost_vcap += E_rest - E_kick;
+      }
+    } else {
+      /* Not kicked: what the cap left is not used */
+      bi->fb_adaf_E_lost_Tcap += E_rest;
+    }
+    return;
+  }
+
+  double E_heat = E;
+  if (bh_props->adaf_kick_all_gas || is_ism) {
+    const float rand_adaf_kick = random_unit_interval_two_IDs(
+        bi->id, pj->id, ti_current, random_number_BH_feedback);
+    if (bh_props->adaf_kick_factor > rand_adaf_kick) {
+      double v_kick = bi->v_kick;
+      if (bh_props->adaf_wind_speed < 0.f)
+        v_kick = fmin(sqrt(2. * E / mj), fabs(bh_props->adaf_wind_speed));
+      const float v_min = bh_props->adaf_wind_min_speed;
+      if (v_min > 0.f && bh_props->adaf_wind_speed < 0.f && v_kick < v_min) {
+        /* Stochastic kick at v_min: on average all of E, as a kick */
+        bi->fb_adaf_E_kick += E;
+        bi->fb_adaf_M_kick += mj * (v_kick * v_kick) / (v_min * v_min);
+        E_heat = 0.;
+      } else {
+        const double E_kick = 0.5 * mj * v_kick * v_kick;
+        bi->fb_adaf_E_kick += E_kick;
+        bi->fb_adaf_M_kick += mj;
+        const double E_rest = fmax(E - E_kick, 0.);
+        if (bh_props->adaf_kick_all_gas) {
+          E_heat = E_rest;
+        } else {
+          bi->fb_adaf_E_lost_vcap += E_rest;
+          E_heat = 0.;
+        }
+      }
+    }
+    /* Gas not drawn for a kick is heated with all of E */
+  }
+
+  if (E_heat > 0.) {
+    const double T_max =
+        (bh_props->adaf_maximum_temperature > 0.f)
+            ? bh_props->adaf_maximum_temperature
+            : fabs(bh_props->adaf_maximum_temperature) * bi->virial_temperature;
+    const double u_max = T_max * bh_props->temp_to_u_factor;
+    const double u_new = fmin(u_init + E_heat / mj, u_max);
+    const double E_used = (u_new > u_init) ? (u_new - u_init) * mj : 0.;
+    bi->fb_adaf_E_heat += E_used;
+    bi->fb_adaf_E_lost_Tcap += E_heat - E_used;
+    if (E_used > 0.) bi->fb_adaf_M_heat += mj;
   }
 }
 
@@ -592,7 +1007,25 @@ runner_iact_nonsym_bh_gas_swallow(
   const float dv[3] = {bi->v[0] - pj->v[0], bi->v[1] - pj->v[1],
                        bi->v[2] - pj->v[2]};
 
-  if (black_hole_gas_is_eligible(bi, pj, dv, dx) == 0) return;
+  if (black_hole_gas_is_eligible(bi, pj, dv, dx) == 0) {
+
+    /* A decoupled wind is not swallowed or made a jet, but may get its
+     * share of the whole-kernel ADAF energy */
+    if (bi->state == BH_states_adaf &&
+        black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props)) {
+      float wi;
+      kernel_eval(sqrtf(r2) / hi, &wi);
+      const float w_adaf = black_hole_adaf_weight(wi, r2, grav_props, bh_props);
+      const float mj = hydro_get_mass(pj);
+      const float adaf_wt = mj * w_adaf;
+      bi->adaf_wt_sum += adaf_wt;
+      bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
+      black_holes_account_adaf_feedback(bi, pj, mj, w_adaf, cosmo, bh_props,
+                                        floor_props, ti_current,
+                                        /*can_be_jet=*/0, /*kernel_wt=*/0.f);
+    }
+    return;
+  }
 
   /* Compute the kernel function */
   const float r = sqrtf(r2);
@@ -608,15 +1041,18 @@ runner_iact_nonsym_bh_gas_swallow(
   float prob = -1.f;
   float f_accretion = bi->f_accretion;
 
-  /* No accretion? Nothing to do */
-  if (f_accretion <= 0.f) return;
-
+  /* Note: no early return without accretion. The ADAF weights and the jet
+   * selection below need every eligible particle; returning here when
+   * f_accretion = 0 (no inflow this step, the BH accreting from its subgrid
+   * disk) gave the ADAF energy to no particle and delayed the jet. */
   const float pj_mass_orig = mj;
   const float nibbled_mass = f_accretion * pj_mass_orig;
 
-  /* Normalize the weights */
+  /* Normalize the weights (feedback_weight_r0_softening: over the eligible
+   * gas, with the r0^2/(r^2+r0^2) factor) */
   const float kernel_wt =
-      (bi->kernel_wt_sum > 0.f) ? wi / bi->kernel_wt_sum : 0.f;
+      black_hole_selection_weight(bi, wi, r2, grav_props, bh_props);
+  const float w_adaf = black_hole_adaf_weight(wi, r2, grav_props, bh_props);
 
   /* Radiation was already accounted for in bi->subgrid_mass
    * so if is is bigger than bi->mass we can simply
@@ -629,12 +1065,14 @@ runner_iact_nonsym_bh_gas_swallow(
    * for the radiative losses.
    */
   const float mass_deficit = bi->subgrid_mass - bi->mass_at_start_of_step;
-  if (mass_deficit > 0.f) {
-    /* Don't nibble from particles that are too small already */
-    if (mj < bh_props->min_gas_mass_for_nibbling) return;
 
-    /* Just enough to satisfy M_dot,inflow */
-    prob = (mass_deficit / f_accretion) * kernel_wt;
+  /* Is there accretion to do (nibbling), or else unresolved mass to kick? */
+  const int nibble = (f_accretion > 0.f && mass_deficit > 0.f);
+  if (nibble) {
+    /* Just enough to satisfy M_dot,inflow; don't nibble from particles that
+     * are too small already */
+    if (mj >= bh_props->min_gas_mass_for_nibbling)
+      prob = (mass_deficit / f_accretion) * kernel_wt;
   } else {
     /* Do not grow the physical mass, only kick */
     f_accretion = 0.f;
@@ -645,19 +1083,23 @@ runner_iact_nonsym_bh_gas_swallow(
     }
   }
 
-  /* Draw a random number (Note mixing both IDs) */
-  const float rand = random_unit_interval(bi->id + pj->id, ti_current,
-                                          random_number_BH_swallow);
+  /* Draw a random number (both IDs, mixed non-linearly so that different
+   * pairs do not share a number) */
+  const float rand = random_unit_interval_two_IDs(bi->id, pj->id, ti_current,
+                                                  random_number_BH_swallow);
   float new_gas_mass = pj_mass_orig;
 
-  /* Are we lucky? */
-  if (rand < prob) {
+  /* Are we lucky? Not if nibbling would leave the particle below the
+   * minimum mass (for stability) */
+  const int lucky =
+      (rand < prob) &&
+      !(f_accretion > 0.f && pj_mass_orig - nibbled_mass <
+                                 bh_props->min_gas_mass_for_nibbling);
+  if (lucky) {
 
     if (f_accretion > 0.f) {
       const float bi_mass_orig = bi->mass;
       new_gas_mass = pj_mass_orig - nibbled_mass;
-      /* Don't go below the minimum for stability */
-      if (new_gas_mass < bh_props->min_gas_mass_for_nibbling) return;
 
       bi->mass += nibbled_mass;
       hydro_set_mass(pj, new_gas_mass);
@@ -708,10 +1150,22 @@ runner_iact_nonsym_bh_gas_swallow(
       /* Handle the ADAF heating separately */
       if (bi->state != BH_states_adaf) {
         pj->black_holes_data.swallow_id = bi->id;
+
+        /* A luminous slim disk also makes its kicked particles jet particles
+         * in the feedback loop (diagnostics) */
+        float lum_thresh_always_jet = bh_props->lum_thresh_always_jet;
+        if (lum_thresh_always_jet < 0.f)
+          lum_thresh_always_jet *= -pow(10.f, fmax(2.f - cosmo->z, 0));
+        if (bi->state == BH_states_slim_disk &&
+            bi->radiative_luminosity > lum_thresh_always_jet &&
+            !black_holes_swallow_will_jet(bi, pj, kernel_wt, cosmo, bh_props,
+                                          ti_current))
+          black_holes_account_jet_feedback(bi, pj, new_gas_mass, w_adaf, cosmo,
+                                           bh_props);
       }
 
       /* Keep track of unresolved mass kicks */
-      if (mass_deficit <= 0.f) {
+      if (!nibble) {
         bi->unresolved_mass_kicked_this_step += new_gas_mass;
       }
     } else {
@@ -720,18 +1174,23 @@ runner_iact_nonsym_bh_gas_swallow(
           "swallow id=%lld)",
           bi->id, pj->id, pj->black_holes_data.swallow_id);
     }
-  }  // rand < prob
+  }  // lucky
 
   /* When there is zero mass loading the ADAF mode heats the entire kernel
    * so all of the weights are required in the sum. */
   if (bi->state == BH_states_adaf) {
     /* Zero mass loading implies entire kernel heating */
     if (bh_props->adaf_wind_mass_loading == 0.f) {
-      const float adaf_wt = new_gas_mass * wi;
+      const float adaf_wt = new_gas_mass * w_adaf;
       bi->adaf_wt_sum += adaf_wt;
 
       /* Normalized later */
       bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
+
+      /* Where this energy goes (diagnostics) */
+      black_holes_account_adaf_feedback(bi, pj, new_gas_mass, w_adaf, cosmo,
+                                        bh_props, floor_props, ti_current,
+                                        /*can_be_jet=*/1, kernel_wt);
     } else {
       /* --- The entire kernel is NOT heated here ---- */
 
@@ -754,7 +1213,7 @@ runner_iact_nonsym_bh_gas_swallow(
 
             /* New normalization for ADAF heating. Use new gas mass since that
              * is what is in the feedback loop. */
-            const float adaf_wt = new_gas_mass * wi;
+            const float adaf_wt = new_gas_mass * w_adaf;
             bi->adaf_wt_sum += adaf_wt;
             /* Will be normalized at the end when reducing the reservoir */
             bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
@@ -777,8 +1236,8 @@ runner_iact_nonsym_bh_gas_swallow(
     if (bi->ngb_mass < bh_props->jet_minimum_reservoir_mass) return;
 
     float jet_prob = bi->jet_mass_reservoir * kernel_wt;
-    const float rand_jet = random_unit_interval(bi->id + pj->id, ti_current,
-                                                random_number_BH_kick);
+    const float rand_jet = random_unit_interval_two_IDs(
+        bi->id, pj->id, ti_current, random_number_BH_kick);
 
     /* Here the particle is also identified to be kicked out as a jet */
     if (rand_jet < jet_prob) {
@@ -789,6 +1248,10 @@ runner_iact_nonsym_bh_gas_swallow(
       if (pj->black_holes_data.jet_id < bi->id) {
         bi->jet_mass_kicked_this_step += new_gas_mass;
         pj->black_holes_data.jet_id = bi->id;
+
+        /* What this jet particle gets (diagnostics) */
+        black_holes_account_jet_feedback(bi, pj, new_gas_mass, w_adaf, cosmo,
+                                         bh_props);
       } else {
         message(
             "BH %lld wants to kick jet particle %lld BUT CANNOT (old "
@@ -967,11 +1430,16 @@ runner_iact_nonsym_bh_bh_swallow(const float r2, const float dx[3],
     /* Maximum velocity difference between BHs allowed to merge */
     float v2_threshold;
 
+    /* Physical separation and smoothing length (r2 and h are comoving,
+     * whereas v2_pec is a physical peculiar velocity) */
+    const float r_phys = cosmo->a * sqrtf(r2);
+    const float h_phys = cosmo->a * h;
+
     if (bh_props->merger_threshold_type == BH_mergers_circular_velocity) {
 
       /* 'Old-style' merger threshold using circular velocity at the
        * edge of the more massive BH's kernel */
-      v2_threshold = G_Newton * M / (kernel_gamma * h);
+      v2_threshold = G_Newton * M / (kernel_gamma * h_phys);
     } else {
 
       /* Arguably better merger threshold using the escape velocity at
@@ -980,12 +1448,12 @@ runner_iact_nonsym_bh_bh_swallow(const float r2, const float dx[3],
       if (bh_props->merger_threshold_type == BH_mergers_escape_velocity) {
 
         /* Standard formula (not softening BH interactions) */
-        v2_threshold = 2.f * G_Newton * M / sqrt(r2);
+        v2_threshold = 2.f * G_Newton * M / r_phys;
       } else if (bh_props->merger_threshold_type ==
                  BH_mergers_dynamical_escape_velocity) {
 
         /* General two-body escape velocity based on dynamical masses */
-        v2_threshold = 2.f * G_Newton * (bi->mass + bj->mass) / sqrt(r2);
+        v2_threshold = 2.f * G_Newton * (bi->mass + bj->mass) / r_phys;
       } else {
         /* Cannot happen! */
 #ifdef SWIFT_DEBUG_CHECKS
@@ -1095,7 +1563,27 @@ runner_iact_nonsym_bh_gas_feedback(
   }
 #endif
 
-  if (black_hole_gas_is_eligible(bi, pj, dv, dx) == 0) return;
+  /* A (non-jet) wind that cannot climb out of the BH kernel is no longer an
+   * outflow: flag it to recouple (see feedback_recouple_part()). Bound if
+   * its kinetic energy relative to the BH is below the potential difference
+   * to the kernel edge (the highest potential of the kernel gas); physical
+   * v = v_int / a and phi = phi_com / a. */
+  if (bh_props->recouple_bound_kernel_winds && pj->decoupled &&
+      !pj->feedback_data.jet_decoupled &&
+      bi->kernel_max_potential > -FLT_MAX) {
+    const float dv2 = dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2];
+    if (0.5f * dv2 <
+        cosmo->a * (bi->kernel_max_potential - pj->black_holes_data.potential))
+      pj->feedback_data.escape_crossing_time = -1.f;
+  }
+
+  /* Decoupled winds only get their share of the whole-kernel ADAF energy
+   * (adaf_heat_decoupled_gas): no jet, no swallow kick, no relaunch */
+  const int adaf_decoupled =
+      !black_hole_gas_is_eligible(bi, pj, dv, dx) &&
+      black_hole_gas_is_adaf_decoupled_target(bi, pj, bh_props);
+  if (!adaf_decoupled && black_hole_gas_is_eligible(bi, pj, dv, dx) == 0)
+    return;
 
   /* Need time-step for decoupling and ADAF heating */
   double dt;
@@ -1126,7 +1614,8 @@ runner_iact_nonsym_bh_gas_feedback(
   const double T_vir = bi->virial_temperature;
 
   /* In the swallow loop the particle was marked as a kick particle */
-  const int swallow_flag = (pj->black_holes_data.swallow_id == bi->id);
+  const int swallow_flag =
+      !adaf_decoupled && (pj->black_holes_data.swallow_id == bi->id);
 
   /* Can get reset if there is a adaf_kick_factor > 0 and heating */
   int adaf_kick_flag = 0;
@@ -1153,7 +1642,7 @@ runner_iact_nonsym_bh_gas_feedback(
   }
 
   /* In the swallow loop the particle was marked as a jet particle */
-  int jet_flag = (pj->black_holes_data.jet_id == bi->id);
+  int jet_flag = !adaf_decoupled && (pj->black_holes_data.jet_id == bi->id);
 
   /* If we have a luminous AGN in slim disk mode, also have a jet */
   float lum_thresh_always_jet = bh_props->lum_thresh_always_jet;
@@ -1176,8 +1665,9 @@ runner_iact_nonsym_bh_gas_feedback(
    */
   if (adaf_heat_flag && !jet_flag) {
 
-    float wj;
-    kernel_eval(sqrtf(r2) / hi, &wj);
+    float wk;
+    kernel_eval(sqrtf(r2) / hi, &wk);
+    const float wj = black_hole_adaf_weight(wk, r2, grav_props, bh_props);
 
     /* compute kernel weights */
     const float mj = hydro_get_mass(pj);
@@ -1193,9 +1683,22 @@ runner_iact_nonsym_bh_gas_feedback(
     /* Heat and/or kick the particle */
     if (E_inject > 0.f) {
 
+      /* adaf_heat_first: the share first heats the particle up to the
+       * temperature cap; only the rest is available for the kick */
+      double E_kick_avail = E_inject;
+      if (bh_props->adaf_heat_first) {
+        const double T_max_hf =
+            (bh_props->adaf_maximum_temperature > 0.f)
+                ? bh_props->adaf_maximum_temperature
+                : fabs(bh_props->adaf_maximum_temperature) * T_vir;
+        const double u_max_hf = T_max_hf * bh_props->temp_to_u_factor;
+        E_heat = fmin(E_inject, fmax((u_max_hf - u_init) * mj, 0.));
+        E_kick_avail = E_inject - E_heat;
+      }
+
 #if COOLING_GRACKLE_MODE >= 2
       /* subgrid_temp == 0 flags gas that is not in the subgrid ISM */
-      if (pj->cooling_data.subgrid_temp > 0.f) {
+      if (bh_props->adaf_kick_all_gas || pj->cooling_data.subgrid_temp > 0.f) {
 #else
       const double n_H_cgs =
           hydro_get_physical_density(pj, cosmo) * bh_props->rho_to_n_cgs;
@@ -1207,26 +1710,35 @@ runner_iact_nonsym_bh_gas_feedback(
 
       /* Check whether we are close to the entropy floor or SF/ing. If we are,
        * we classify the gas as cold regardless of temperature. */
-      if ((n_H_cgs > bh_props->adaf_heating_n_H_threshold_cgs &&
+      if (bh_props->adaf_kick_all_gas ||
+          (n_H_cgs > bh_props->adaf_heating_n_H_threshold_cgs &&
            (T_gas_cgs < bh_props->adaf_heating_T_threshold_cgs ||
             T_gas_cgs < T_EoS_cgs * bh_props->fixed_T_above_EoS_factor)) ||
           pj->sf_data.SFR > 0.f) {
 #endif
         /* Decide if we will kick the gas, if not it will be heated */
-        const float rand_adaf_kick = random_unit_interval(
-            bi->id + 2 * pj->id, ti_current, random_number_BH_kick);
+        /* Streams independent of the jet decision (BH_kick) */
+        const float rand_adaf_kick = random_unit_interval_two_IDs(
+            bi->id, pj->id, ti_current, random_number_BH_feedback);
 
         /* If kicking, set wind speed using the available energy */
-        if (bh_props->adaf_kick_factor > rand_adaf_kick) {
+        if (bh_props->adaf_kick_factor > rand_adaf_kick &&
+            E_kick_avail > 0.) {
 
           /* Compute kick velocity */
           if (bh_props->adaf_wind_speed < 0.f) {
-            v_kick =
-                fmin(sqrt(2. * E_inject / mj), fabs(bh_props->adaf_wind_speed));
+            v_kick = fmin(sqrt(2. * E_kick_avail / mj),
+                          fabs(bh_props->adaf_wind_speed));
           }
 
-          /* No energy left to heat */
-          E_heat = 0.f;
+          /* Energy left above the kick speed cap: heats the particle with
+           * adaf_kick_all_gas, otherwise it is not used (with
+           * adaf_heat_first the heating is already set, and what is above
+           * the kick cap is not used) */
+          if (!bh_props->adaf_heat_first)
+            E_heat = bh_props->adaf_kick_all_gas
+                         ? fmax(E_inject - 0.5 * mj * v_kick * v_kick, 0.)
+                         : 0.;
 
           /* Later will apply velocity as if it was flagged to swallow */
           adaf_kick_flag = 1;
@@ -1238,8 +1750,8 @@ runner_iact_nonsym_bh_gas_feedback(
           if (v_min > 0.f && bh_props->adaf_wind_speed < 0.f &&
               v_kick < v_min) {
             const float p_kick = (v_kick * v_kick) / (v_min * v_min);
-            const float rand_min = random_unit_interval(
-                bi->id + 3 * pj->id, ti_current, random_number_BH_kick);
+            const float rand_min = random_unit_interval_two_IDs(
+                bi->id, pj->id, ti_current, random_number_BH_reposition);
             if (rand_min < p_kick) {
               v_kick = v_min;
             } else {
@@ -1347,6 +1859,32 @@ runner_iact_nonsym_bh_gas_feedback(
                                          time, delta_energy);
     }
 
+    /* The particle's share of the ADAF energy: pays for the jet heating,
+     * then adds to the jet kick, then heats */
+    if (bh_props->adaf_energy_to_jet_particles && adaf_heat_flag &&
+        bh_props->adaf_wind_mass_loading == 0.f && bi->adaf_wt_sum > 0.f) {
+      float wk;
+      kernel_eval(sqrtf(r2) / hi, &wk);
+      const float wj = black_hole_adaf_weight(wk, r2, grav_props, bh_props);
+      const double mj = hydro_get_mass(pj);
+      const double E_adaf = bi->adaf_energy_to_dump * mj * wj / bi->adaf_wt_sum;
+      const double u_jet = hydro_get_physical_internal_energy(pj, xpj, cosmo);
+      const double dE_jet = (u_jet - u_init) * mj;
+      double E_paid, v_add, E_heat_adaf, E_lost;
+      black_holes_adaf_energy_on_jet_particle(bi, E_adaf, mj, u_jet, dE_jet,
+                                              bh_props, &E_paid, &v_add,
+                                              &E_heat_adaf, &E_lost);
+      v_kick = sqrtf(v_jet * v_jet + v_add * v_add);
+      if (E_heat_adaf > 0.) {
+        u_new = u_jet + E_heat_adaf / mj;
+        hydro_set_physical_internal_energy(pj, xpj, cosmo, u_new);
+        hydro_set_drifted_physical_internal_energy(pj, cosmo, NULL, u_new);
+        E_heat += E_heat_adaf;
+        tracers_after_black_holes_feedback(pj, xpj, with_cosmology, cosmo->a,
+                                           time, E_heat_adaf);
+      }
+    }
+
   } /* jet_flag */
 
   /* HERE WE WILL DO THE ACTUAL KICKING */
@@ -1384,7 +1922,7 @@ runner_iact_nonsym_bh_gas_feedback(
     }
 
     float dirsign =
-        black_hole_set_kick_direction(bi, pj, ti_current, dir_flag, dir);
+        black_hole_set_kick_direction(bi, pj, dx, ti_current, dir_flag, dir);
 
     /* Do the kick */
     const float norm =
@@ -1419,76 +1957,80 @@ runner_iact_nonsym_bh_gas_feedback(
       hydro_set_v_sig_based_on_velocity_kick(pj, cosmo, v_kick);
       pj->chemistry_data.diffusion_coefficient = 0.f;
 
-      float f_decouple = 0.f;
-      switch (bi->state) {
-        case BH_states_adaf:
-          f_decouple = bh_props->adaf_decouple_time_factor;
-          break;
-        case BH_states_quasar:
-          f_decouple = bh_props->quasar_decouple_time_factor;
-          break;
-        case BH_states_slim_disk:
-          f_decouple = bh_props->slim_disk_decouple_time_factor;
-          break;
-      }
-
-      /* Hubble time in internal units */
-      const double t_H = cosmology_get_time_since_big_bang(cosmo, cosmo->a);
-
-      /* Set delay time to at least the time-step*/
-      pj->feedback_data.decoupling_delay_time = dt + f_decouple * t_H;
-      pj->decoupled = 1;
-      pj->feedback_data.jet_decoupled = jet_flag;
-
-      pj->feedback_data.decoupled_time = 0.f;
-
-      /* Give the wind a firehose stream radius, as for stellar winds, from
-       * the BH's wind mass outflow rate (accretion rate times the jet or
-       * wind mass loading), so that it mixes with and is entrained by the
-       * ambient gas, and recouples */
-      double m_dot_wind = 0.;
-      if (jet_flag) {
-        m_dot_wind = bi->jet_mass_loading * bi->accretion_rate;
-      } else if (bi->f_accretion > 0.f) {
-        m_dot_wind =
-            bi->accretion_rate * (1.f - bi->f_accretion) / bi->f_accretion;
-      }
-      pj->chemistry_data.radius_stream = firehose_initial_stream_radius(
-          bi->galaxy_data.stellar_mass, bh_props->minimum_galaxy_stellar_mass,
-          bh_props->mass_to_solar_mass, bh_props->length_to_parsec * 1.e-3,
-          bh_props->rho_to_n_cgs, m_dot_wind, v_kick, bi->h, cosmo);
-      pj->chemistry_data.exchanged_mass = 0.f;
-
-      /* Crossing time for the escape-time recoupling (not for jets, which
-       * have their own criteria), over the launch kernel or the initial
-       * stream radius */
-      const float escape_length =
-          (bh_props->recouple_escape_length == 1 &&
-           pj->chemistry_data.radius_stream > 0.f)
-              ? pj->chemistry_data.radius_stream
-              : kernel_gamma * pj->h;
-      pj->feedback_data.escape_crossing_time =
-          (!jet_flag && v_kick > 0.f) ? escape_length * cosmo->a / v_kick
-                                      : 0.f;
-
-      /* Record the launch, for the optional recoupling log */
-      xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
-      xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
-      xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
-      xpj->feedback_data.bh_launch_time = cosmo->time;
-      xpj->feedback_data.bh_launch_type = jet_flag ? 1 : 2;
-
-      /* Count number of decouplings, also reset decoupling for jets */
-      if (jet_flag) {
-        if (bh_props->jet_decouple_time_factor > 0.f) {
-          pj->feedback_data.decoupling_delay_time =
-              dt + bh_props->jet_decouple_time_factor * t_H;
-        } else {
-          pj->feedback_data.decoupling_delay_time = 0.f;
+      /* A decoupled wind hit by the ADAF energy keeps its decoupling, stream
+       * and launch record: it is not relaunched */
+      if (!adaf_decoupled) {
+        float f_decouple = 0.f;
+        switch (bi->state) {
+          case BH_states_adaf:
+            f_decouple = bh_props->adaf_decouple_time_factor;
+            break;
+          case BH_states_quasar:
+            f_decouple = bh_props->quasar_decouple_time_factor;
+            break;
+          case BH_states_slim_disk:
+            f_decouple = bh_props->slim_disk_decouple_time_factor;
+            break;
         }
-        pj->feedback_data.number_of_times_decoupled += 100000;
-      } else {
-        pj->feedback_data.number_of_times_decoupled += 1000;
+
+        /* Hubble time in internal units */
+        const double t_H = cosmology_get_time_since_big_bang(cosmo, cosmo->a);
+
+        /* Set delay time to at least the time-step*/
+        pj->feedback_data.decoupling_delay_time = dt + f_decouple * t_H;
+        pj->decoupled = 1;
+        pj->feedback_data.jet_decoupled = jet_flag;
+
+        pj->feedback_data.decoupled_time = 0.f;
+
+        /* Give the wind a firehose stream radius, as for stellar winds, from
+         * the BH's wind mass outflow rate (accretion rate times the jet or
+         * wind mass loading), so that it mixes with and is entrained by the
+         * ambient gas, and recouples */
+        double m_dot_wind = 0.;
+        if (jet_flag) {
+          m_dot_wind = bi->jet_mass_loading * bi->accretion_rate;
+        } else if (bi->f_accretion > 0.f) {
+          m_dot_wind =
+              bi->accretion_rate * (1.f - bi->f_accretion) / bi->f_accretion;
+        }
+        pj->chemistry_data.radius_stream = firehose_initial_stream_radius(
+            bi->galaxy_data.stellar_mass, bh_props->minimum_galaxy_stellar_mass,
+            bh_props->mass_to_solar_mass, bh_props->length_to_parsec * 1.e-3,
+            bh_props->rho_to_n_cgs, m_dot_wind, v_kick, bi->h, cosmo);
+        pj->chemistry_data.exchanged_mass = 0.f;
+
+        /* Crossing time for the escape-time recoupling (not for jets, which
+         * have their own criteria), over the launch kernel or the initial
+         * stream radius */
+        const float escape_length =
+            (bh_props->recouple_escape_length == 1 &&
+             pj->chemistry_data.radius_stream > 0.f)
+                ? pj->chemistry_data.radius_stream
+                : kernel_gamma * pj->h;
+        pj->feedback_data.escape_crossing_time =
+            (!jet_flag && v_kick > 0.f) ? escape_length * cosmo->a / v_kick
+                                        : 0.f;
+
+        /* Record the launch, for the optional recoupling log */
+        xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
+        xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
+        xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
+        xpj->feedback_data.bh_launch_time = cosmo->time;
+        xpj->feedback_data.bh_launch_type = jet_flag ? 1 : 2;
+
+        /* Count number of decouplings, also reset decoupling for jets */
+        if (jet_flag) {
+          if (bh_props->jet_decouple_time_factor > 0.f) {
+            pj->feedback_data.decoupling_delay_time =
+                dt + bh_props->jet_decouple_time_factor * t_H;
+          } else {
+            pj->feedback_data.decoupling_delay_time = 0.f;
+          }
+          pj->feedback_data.number_of_times_decoupled += 100000;
+        } else {
+          pj->feedback_data.number_of_times_decoupled += 1000;
+        }
       }
     } else {  // norm == 0
       v_kick = 0.f;

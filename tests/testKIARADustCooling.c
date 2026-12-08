@@ -1,6 +1,7 @@
 /* The size-resolved dust steps of KIARA's cooling: the bins kept consistent
- * with the element dust, the SN shock shrink, and the grain collisions
- * (Li et al. 2021, section 2.5.3; Hirashita & Yan 2009), against
+ * with the element dust, the SN shock shrink (size-independent, and the
+ * size-dependent efficiency of Hirashita & Aoyama 2019), and the grain
+ * collisions (Li et al. 2021, section 2.5.3; Hirashita & Yan 2009), against
  * independent evaluations of the published formulae. */
 #include "chemistry/KIARA/dust_coagulation.h"
 #include "chemistry/KIARA/dust_evolution.h"
@@ -101,6 +102,29 @@ static void check_sn_shrink(const double *radius) {
   }
 }
 
+/* Size-dependent SN shocks (Hirashita & Aoyama 2019, Eq. 10): the same total
+ * loss f, taken mostly from the small grains, so the mean radius grows; with
+ * all the dust in one bin, the same as the size-independent shrink */
+static void check_sn_shrink_ha19(const double *radius) {
+  double in[N], out[N], uniform[N];
+  for (int i = 0; i < N; ++i) in[i] = 1. + (i % 3);
+  for (double f = .01; f < 1.; f += .2) {
+    const double left = kiara_dust_shock_destruction_ha19(radius, in, f, out);
+    assert(approx(left, (1. - f) * row_sum(in), 1.e-10));
+    assert(approx(row_sum(out), left, 1.e-12));
+    if (f < .5)
+      assert(mean_log_radius(radius, out) > mean_log_radius(radius, in));
+  }
+  for (int i = 0; i < N; ++i) {
+    double one[N] = {0};
+    one[i] = 2.;
+    kiara_dust_shock_destruction_ha19(radius, one, .3, out);
+    kiara_dust_radius_remap(radius, one, 0., cbrt(.7), 1, uniform);
+    for (int j = 0; j < N; ++j) assert(fabs(out[j] - uniform[j]) <= 1.e-9);
+  }
+  assert(kiara_dust_shock_destruction_ha19(radius, in, 0., out) == row_sum(in));
+}
+
 /* Li et al. (2021), Eq. 15, and Hirashita & Yan (2009), Eq. 8, evaluated
  * here from their published forms */
 static void check_velocities(void) {
@@ -120,6 +144,25 @@ static void check_velocities(void) {
                          pow(n, -.5) * (rho_gr / 2.4);
     assert(approx(kiara_dust_collision_velocity_dispersion(a, rho, c, rho_gr),
                   sigma, 1.e-12));
+  }
+
+  /* Hirashita & Aoyama (2019), Eq. 18: 1.1 M^{3/2} km/s at their reference
+   * point, and the published scalings */
+  assert(approx(kiara_dust_collision_velocity_ha19(1.e-5, 1., 1.e4, 1., 3.5),
+                1.1e5, 1.e-12));
+  const double ha_cases[4][5] = {/* a (cm), n_H, T (K), M, rho_gr */
+                                 {1.e-5, 1., 1.e4, 3., 3.5},
+                                 {3.e-6, 100., 50., 1., 2.4},
+                                 {1.e-4, .2, 8.e3, 3., 2.4},
+                                 {1.e-7, 1.e3, 100., 2., 3.3}};
+  for (int k = 0; k < 4; ++k) {
+    const double a = ha_cases[k][0], n_H = ha_cases[k][1], T = ha_cases[k][2],
+                 M = ha_cases[k][3], rho_gr = ha_cases[k][4];
+    const double v = 1.1e5 * pow(M, 1.5) * pow(a / 1.e-5, .5) *
+                     pow(T / 1.e4, .25) * pow(n_H, -.25) *
+                     pow(rho_gr / 3.5, .5);
+    assert(approx(kiara_dust_collision_velocity_ha19(a, n_H, T, M, rho_gr), v,
+                  1.e-12));
   }
 
   /* Sticking threshold: graphite and quartz of Hirashita & Yan's table 2,
@@ -261,6 +304,7 @@ int main(void) {
         radius[i] = exp(log(1.e-3) * (1. - x * x));
       }
     check_sn_shrink(radius);
+    check_sn_shrink_ha19(radius);
     check_collisions(radius);
   }
   printf("PASS dust composition, SN shrink and grain collisions: %d bins\n", N);

@@ -199,6 +199,26 @@ struct cooling_function_data {
   /*! Cap on the grain velocity dispersion in the collisions, in units of
    * the velocity dispersion of the gas across the kernel (<= 0: no cap) */
   double dust_collision_velocity_cap;
+
+  /*! Phases the grains collide in, in the subgrid ISM: 0 = the cold phase
+   * only, 1 = the cold phase for the cold mass fraction of each step and the
+   * warm phase for the rest */
+  int dust_collision_phases;
+
+  /*! Grain velocity dispersion: 0 = Li et al. (2021, Eq. 15, Larson's law),
+   * 1 = Hirashita & Aoyama (2019, Eq. 18, Kolmogorov cascade) */
+  int dust_grain_velocity_model;
+
+  /*! Mach numbers of the largest eddies in the Hirashita & Aoyama velocities,
+   * in the cold phase and in warm ISM gas */
+  double dust_grain_velocity_mach_cold;
+  double dust_grain_velocity_mach_warm;
+
+  /*! SN shock destruction of the size bins: 0 = every grain loses the same
+   * fraction of its mass, 1 = the size-dependent efficiency of Hirashita &
+   * Aoyama (2019, Eq. 10), the same total loss taken mostly from small grains
+   */
+  int dust_shock_destruction_model;
 #endif
 
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:

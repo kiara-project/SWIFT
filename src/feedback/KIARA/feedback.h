@@ -145,16 +145,15 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
       p->feedback_data.decoupling_delay_time -= dt_part;
       p->feedback_data.decoupled_time += dt_part;
 
-      /* Estimate if it will decouple in the next step, if so set flag=2 */
-      if (p->feedback_data.decoupling_delay_time <= dt_part) {
-        p->decoupled = 2;
-      }
-
       /**
-       * Recouple under 4 conditions:
+       * Recouple under these conditions (and (4) escape time and (5) bound
+       * in a BH kernel, below):
        * (1) Below the density threshold (ambient density, see below).
        * (2) If the stream radius is negative.
-       * (3) If the timer has run out. A jet particle then also has to be
+       * (3) If the timer runs out within the next step (the remaining delay
+       *     is at most the current step, the timer's resolution; waiting for
+       *     it in state 2, on the much shorter hydro step of a fast wind,
+       *     took tens of tiny steps). A jet particle then also has to be
        *     outside the ISM or no longer highly supersonic: recoupling a
        *     ~5000 km/s particle inside dense gas can drive a runaway in the
        *     viscous heating.
@@ -174,11 +173,12 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
                     fb_props->rho_to_n_cgs
               : rho_nH_cgs;
 
-      /* (4) Escape time: a non-jet wind still, or again, in ISM-density
-       * ambient gas after recouple_escape_kernels escape crossing times
-       * (over the launch kernel or the initial stream radius, see
-       * recouple_escape_length) either never left the ISM (e.g. slow BH winds) or has fallen
-       * back (a fountain), so it is no longer an outflow */
+      /* (4) Escape time: a non-jet wind still, or again, in ambient gas
+       * above recouple_escape_nH_cgs (by default ISM density; 0 = anywhere)
+       * after recouple_escape_kernels escape crossing times (over the launch
+       * kernel or the initial stream radius, see recouple_escape_length)
+       * either never left the galaxy (e.g. slow BH winds) or has stalled or
+       * fallen back (a fountain), so it is no longer an outflow */
       const int escape_recouple =
           (fb_props->recouple_escape_kernels > 0.f &&
            p->feedback_data.escape_crossing_time > 0.f &&
@@ -186,9 +186,10 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
            p->feedback_data.decoupled_time >
                fb_props->recouple_escape_kernels *
                    p->feedback_data.escape_crossing_time &&
-           rho_amb_nH_cgs > fb_props->recouple_ism_density_nH_cgs);
+           (fb_props->recouple_escape_nH_cgs <= 0.f ||
+            rho_amb_nH_cgs > fb_props->recouple_escape_nH_cgs));
 
-      int timer_recouple = (p->feedback_data.decoupling_delay_time <= 0.f);
+      int timer_recouple = (p->feedback_data.decoupling_delay_time <= dt_part);
       if (timer_recouple && p->feedback_data.jet_decoupled) {
         int jet_ok = (rho_nH_cgs < fb_props->jet_recouple_nH_cgs);
 
@@ -210,18 +211,65 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
         timer_recouple = jet_ok;
       }
 
+      /* (5) A non-jet wind bound in a BH kernel (flagged by the BH feedback
+       * loop, ObsidianAGN:recouple_bound_kernel_winds) */
+      const int bh_bound_recouple =
+          (p->feedback_data.escape_crossing_time < 0.f);
+
       const int recouple = (timer_recouple ||
                             p->chemistry_data.radius_stream < 0.f ||
                             rho_amb_nH_cgs < rho_recouple_cgs ||
-                            escape_recouple);
+                            escape_recouple || bh_bound_recouple);
+
+      const int reason = (timer_recouple ? 1 : 0) +
+                         (p->chemistry_data.radius_stream < 0.f ? 2 : 0) +
+                         (rho_amb_nH_cgs < rho_recouple_cgs ? 4 : 0) +
+                         (escape_recouple ? 8 : 0) +
+                         (bh_bound_recouple ? 16 : 0);
+
+      /* Optional log of a sample (by ID hash) of all wind recouplings, when
+       * decided */
+      const unsigned long long id_hash =
+          ((unsigned long long)p->id * 2654435761ULL) % 4294967296ULL;
+      if (recouple && p->decoupled == 1 &&
+          fb_props->wind_recouple_log_fraction > 0.f &&
+          (double)id_hash <
+              fb_props->wind_recouple_log_fraction * 4294967296.) {
+        const int type = xp->feedback_data.bh_launch_type;
+        double d2 = 0.;
+        for (int k = 0; k < 3; k++) {
+          double dx = p->x[k] - xp->feedback_data.bh_launch_pos[k];
+          const double box = e->s->dim[k];
+          if (dx > 0.5 * box) dx -= box;
+          if (dx < -0.5 * box) dx += box;
+          d2 += dx * dx;
+        }
+        float v_rel2 = 0.f;
+        if (p->chemistry_data.w_ambient > 0.f) {
+          for (int k = 0; k < 3; k++) {
+            const float dv_k = p->v[k] - p->chemistry_data.v_ambient[k];
+            v_rel2 += dv_k * dv_k;
+          }
+        }
+        const float u_phys = hydro_get_physical_internal_energy(p, xp, cosmo);
+        const float m = hydro_get_mass(p);
+        message(
+            "WIND_RECOUPLE: z=%.4f id=%lld type=%d reason=%d fexch=%.3g "
+            "t_dec=%.4g Myr dist=%.4g pkpc v_rel=%.4g km/s nH=%.3g "
+            "nHamb=%.3g T=%.3g m=%.4g",
+            cosmo->z, p->id, type, reason,
+            (m > 0.f) ? p->chemistry_data.exchanged_mass / m : 0.f,
+            p->feedback_data.decoupled_time * fb_props->time_to_Myr,
+            type > 0 ? sqrt(d2) * cosmo->a * fb_props->length_to_kpc : -1.,
+            sqrtf(v_rel2) * cosmo->a_inv / fb_props->kms_to_internal,
+            rho_nH_cgs, rho_amb_nH_cgs, u_phys / fb_props->temp_to_u_factor,
+            m * fb_props->mass_to_solar_mass);
+      }
 
       /* Optional log of where and why BH-launched particles recouple */
       if (recouple && p->decoupled != 1 && fb_props->bh_recouple_log &&
-          xp->feedback_data.bh_launch_type > 0) {
-        const int reason = (timer_recouple ? 1 : 0) +
-                           (p->chemistry_data.radius_stream < 0.f ? 2 : 0) +
-                           (rho_amb_nH_cgs < rho_recouple_cgs ? 4 : 0) +
-                           (escape_recouple ? 8 : 0);
+          (xp->feedback_data.bh_launch_type == 1 ||
+           xp->feedback_data.bh_launch_type == 2)) {
         double d2 = 0.;
         float v2 = 0.f;
         for (int k = 0; k < 3; k++) {
@@ -247,8 +295,17 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
 
       if (recouple && p->decoupled == 1) {
         /* If it is recoupling, do one more decoupled step to set timestep etc
-         */
+         * (state 2 only when it recouples: a jet waiting for its density or
+         * Mach condition stays in state 1, on its firehose time-step). The
+         * timer is then over: the next step is much shorter than the one
+         * that tested it */
         p->decoupled = 2;
+        if (timer_recouple) p->feedback_data.decoupling_delay_time = 0.f;
+      } else if (!recouple && p->decoupled == 2) {
+        /* No longer recoupling (e.g. a jet back in dense gas) */
+        p->decoupled = 1;
+        cooling_subgrid_exit(&p->cooling_data, &xp->cooling_data,
+                             hydro_get_physical_density(p, cosmo));
       } else if (recouple) {
         /* extra decoupled step is done, now properly recouple */
         feedback_recouple_set_flags(p, xp, cosmo);
@@ -476,7 +533,7 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_spart(
  * random scatter and an optional high-redshift suppression.
  *
  * @param galaxy_stellar_mass Host galaxy stellar mass (internal units),
- * floored at minimum_galaxy_stellar_mass.
+ * floored at minimum_galaxy_stellar_mass_vwind.
  * @param sp_id ID of the launching #spart (seeds the random scatter).
  * @param cosmo The cosmological model.
  * @param fb_props Properties of the feedback scheme.
@@ -494,8 +551,8 @@ feedback_compute_kick_velocity(const float galaxy_stellar_mass,
   /* Compute galaxy mass. This is done in the RUNNER files. */
   float galaxy_stellar_mass_Msun =
       galaxy_stellar_mass;  // in code units for now
-  if (galaxy_stellar_mass_Msun < fb_props->minimum_galaxy_stellar_mass) {
-    galaxy_stellar_mass_Msun = fb_props->minimum_galaxy_stellar_mass;
+  if (galaxy_stellar_mass_Msun < fb_props->minimum_galaxy_stellar_mass_vwind) {
+    galaxy_stellar_mass_Msun = fb_props->minimum_galaxy_stellar_mass_vwind;
   }
   galaxy_stellar_mass_Msun *= fb_props->mass_to_solar_mass;  // convert to Msun
 
@@ -1060,6 +1117,8 @@ __attribute__((always_inline)) INLINE static void feedback_will_do_feedback(
 
 void feedback_clean(struct feedback_props *fp);
 
+void feedback_props_resolve_gas_mass(struct feedback_props *fp,
+                                     const double m_gas);
 void feedback_struct_dump(const struct feedback_props *feedback, FILE *stream);
 
 void feedback_struct_restore(struct feedback_props *feedback, FILE *stream);

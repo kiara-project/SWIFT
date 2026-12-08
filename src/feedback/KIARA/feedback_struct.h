@@ -33,7 +33,9 @@ struct feedback_part_data {
   float decoupled_time;
 
   /*! Kernel crossing time at launch, kernel size / launch speed (internal
-   * units); 0 = no escape-time recoupling (jets, or not decoupled) */
+   * units); 0 = no escape-time recoupling (jets, or not decoupled); < 0 =
+   * bound in a BH kernel, recouple (ObsidianAGN:recouple_bound_kernel_winds)
+   */
   float escape_crossing_time;
 
   /*! Number of times decoupled */
@@ -60,13 +62,15 @@ struct feedback_part_data {
  */
 struct feedback_xpart_data {
 
-  /*! Comoving position where a BH last kicked this particle */
+  /*! Comoving position where a BH (or a star, see bh_launch_type) last
+   * kicked this particle */
   double bh_launch_pos[3];
 
   /*! Cosmic time (internal units) of that BH kick */
   float bh_launch_time;
 
-  /*! 0 = not in a BH-launched flight, 1 = jet, 2 = other BH wind */
+  /*! 0 = not in a recorded flight, 1 = jet, 2 = other BH wind, 3 = stellar
+   * wind (recorded only with wind_recouple_log_fraction > 0) */
   int bh_launch_type;
 };
 

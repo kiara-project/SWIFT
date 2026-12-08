@@ -199,6 +199,48 @@ struct bpart {
   /*! sum(mi * wi) weights for accretion/feedback */
   float kernel_wt_sum;
 
+  /*! Feedback energy accounting (diagnostics, BH_DETAILS). Per step: mass
+   * and sum(mi * wi) of the kernel gas eligible for feedback */
+  float fb_eligible_mass;
+  float fb_eligible_wt_sum;
+
+  /*! sum(mi * wi) over the gas eligible for feedback, with the feedback
+   * selection weight (feedback_weight_r0_softening) */
+  float fb_sel_wt_sum;
+
+  /*! Highest (comoving) gravitational potential of the gas in the kernel,
+   * about that at the kernel edge (recouple_bound_kernel_winds) */
+  float kernel_max_potential;
+
+  /*! Cumulative since formation (summed in mergers), physical internal
+   * units: ADAF energy available (whole-kernel mode), given as kicks, given
+   * as heat, discarded above the kick speed cap, discarded above the heating
+   * temperature cap; jet energy; gas mass kicked and heated by the ADAF mode.
+   * The ADAF split is evaluated in the swallow loop with the feedback loop's
+   * rules. The swallow loop runs before this step's ADAF energy is computed,
+   * so it uses the previous step's energy (fb_adaf_E_step), and E_avail
+   * counts the same energies. Energy on jet particles is not given (as in
+   * the feedback loop), so it shows up only in E_avail. */
+  double fb_adaf_E_avail;
+  double fb_adaf_E_kick;
+  double fb_adaf_E_heat;
+  double fb_adaf_E_lost_vcap;
+  double fb_adaf_E_lost_Tcap;
+  double fb_jet_E;
+  double fb_adaf_M_kick;
+  double fb_adaf_M_heat;
+
+  /*! Cumulative jet feedback actually given (physical internal units): kick
+   * energy (jet speed only; ADAF energy added to the kick is in E_kick
+   * above), jet heating not paid by the ADAF energy, jet mass kicked */
+  double fb_jet_E_kick;
+  double fb_jet_E_heat;
+  double fb_jet_M_kick;
+
+  /*! ADAF energy of the last step (whole-kernel mode), used by the accounting
+   * in the next swallow loop */
+  double fb_adaf_E_step;
+
   /*! sum(mi * wi) weights for adaf heating */
   float adaf_wt_sum;
 
@@ -275,6 +317,10 @@ struct bpart {
    * cases where it was aborted because the black hole was already at a
    * lower potential than all eligible neighbours) */
   int number_of_reposition_attempts;
+
+  /*! Of these, the number that used a target in the rest of the kernel
+   * (reposition_kernel_fallback) */
+  int number_of_kernel_fallback_attempts;
 
   /* Velocity of most recent reposition jump */
   float last_repos_vel;
@@ -362,6 +408,12 @@ struct bpart {
 
     /*! Delta position to apply after the reposition procedure */
     double delta_x[3];
+
+    /*! Minimum potential and delta position of the gas in the rest of the
+     * kernel (beyond the repositioning radius), the fallback target with
+     * reposition_kernel_fallback */
+    float min_potential_far;
+    double delta_x_far[3];
 
   } reposition;
 

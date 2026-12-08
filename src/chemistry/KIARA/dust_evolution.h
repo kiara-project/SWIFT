@@ -61,6 +61,72 @@ static inline double kiara_dust_area_factor(
 }
 
 /**
+ * @brief Shock destruction with the size-dependent efficiency of Hirashita &
+ * Aoyama (2019, Eq. 10), eps(a) = 1 - exp(-0.1 * 0.1 micron / a): small grains
+ * lose most of their mass, large grains little.
+ *
+ * As in their model the shocks sputter the grains, so each grain keeps its
+ * number and shrinks. The grains of bin i lose the mass fraction
+ * min(k eps(a_i), 1), with k chosen (by bisection) so that the whole
+ * distribution loses the fraction f_lost of its mass, as the size-independent
+ * treatment does; only which grains lose it changes. At k = 1/eps(a_max) every
+ * bin is destroyed, so any f_lost in [0, 1] can be met.
+ *
+ * @param radius The bin radii (micron).
+ * @param input The mass in each bin.
+ * @param f_lost The fraction of the mass to destroy, in [0, 1].
+ * @param output (return) The mass in each bin afterwards.
+ * @return The mass left, or NAN for invalid input.
+ */
+static inline double kiara_dust_shock_destruction_ha19(
+    const double radius[KIARA_DUST_N_BINS],
+    const double input[KIARA_DUST_N_BINS], const double f_lost,
+    double output[KIARA_DUST_N_BINS]) {
+
+  if (!(f_lost >= 0.) || f_lost > 1.) return NAN;
+  double eps[KIARA_DUST_N_BINS], total = 0.;
+  for (int i = 0; i < KIARA_DUST_N_BINS; ++i) {
+    output[i] = 0.;
+    if (!isfinite(input[i]) || input[i] < 0.) return NAN;
+    eps[i] = -expm1(-0.01 / radius[i]); /* radius in micron */
+    total += input[i];
+  }
+  if (total == 0. || f_lost == 0.) {
+    for (int i = 0; i < KIARA_DUST_N_BINS; ++i) output[i] = input[i];
+    return total;
+  }
+
+  /* k: the loss of the whole distribution increases with k */
+  double k_lo = 0., k_hi = 1. / eps[KIARA_DUST_N_BINS - 1];
+  for (int iter = 0; iter < 60; ++iter) {
+    const double k = 0.5 * (k_lo + k_hi);
+    double lost = 0.;
+    for (int i = 0; i < KIARA_DUST_N_BINS; ++i)
+      lost += fmin(k * eps[i], 1.) * input[i];
+    if (lost > f_lost * total)
+      k_hi = k;
+    else
+      k_lo = k;
+  }
+  const double k = 0.5 * (k_lo + k_hi);
+
+  /* Shrink each bin's grains by its own factor, keeping their number */
+  double one[KIARA_DUST_N_BINS], out[KIARA_DUST_N_BINS];
+  for (int i = 0; i < KIARA_DUST_N_BINS; ++i) {
+    if (input[i] == 0.) continue;
+    const double scale = cbrt(fmax(1. - k * eps[i], 0.));
+    for (int j = 0; j < KIARA_DUST_N_BINS; ++j) one[j] = 0.;
+    one[i] = input[i];
+    if (!isfinite(kiara_dust_radius_remap(radius, one, 0., scale, 1, out)))
+      return NAN;
+    for (int j = 0; j < KIARA_DUST_N_BINS; ++j) output[j] += out[j];
+  }
+  double sum = 0.;
+  for (int i = 0; i < KIARA_DUST_N_BINS; ++i) sum += output[i];
+  return sum;
+}
+
+/**
  * @brief The common radius increase da >= 0 of all grains that adds the mass
  * dm to a size distribution: sum_i m_i ((1 + da / a_i)^3 - 1) = dm.
  *

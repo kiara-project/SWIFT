@@ -25,6 +25,7 @@
 
 /* Local includes. */
 #include "chemistry.h"
+#include "parser_mass.h"
 #include "exp10.h"
 #include "hydro_properties.h"
 
@@ -83,10 +84,10 @@ struct black_holes_props {
   /*! Smoothing length tolerance */
   float h_tolerance;
 
-  /*! Maximum smoothing length */
+  /*! Maximum smoothing length (co-moving; <= 0 = the hydro h_max) */
   float h_max;
 
-  /*! Minimum smoothing length */
+  /*! Minimum smoothing length (co-moving; <= 0 = the hydro h_min) */
   float h_min;
 
   /*! Tolerance on neighbour number  (for info only)*/
@@ -308,13 +309,13 @@ struct black_holes_props {
   /*! The mass loading of the ADAF wind */
   float adaf_wind_mass_loading;
 
-  /*! eps_f for the ADAF mode */
+  /*! eps_f for the ADAF mode (the high-z value if adaf_z_scaling > 0) */
   float adaf_coupling;
 
-  /*! Maximum eps_f for the ADAF mode when scaling with (1+z) */
-  float adaf_max_coupling;
+  /*! z=0 eps_f for the ADAF mode when scaling with (1+z) */
+  float adaf_coupling_z0;
 
-  /*! Power-law scaling of adaf_coupling with (1+z) */
+  /*! Power-law scaling of the ADAF coupling with (1+z) */
   float adaf_z_scaling;
 
   /*! f_acc for the ADAF mode */
@@ -325,8 +326,19 @@ struct black_holes_props {
 
   /*! Halo virial temperature estimate used for the jet temperature and the
    * ADAF heating cap: 0 = halo mass from M_BH (Zhang+23 fit), 1 = halo mass
-   * from the host galaxy stellar mass (inverse Moster+13 SMHM relation) */
+   * from the host galaxy stellar mass (inverse Moster+13 SMHM relation),
+   * 2 = direct power law in the host galaxy stellar mass, 3 = FoF mass of the
+   * host halo (on-the-fly halo finder) */
   int virial_temperature_model;
+
+  /*! Model 2: log10 T_vir [K] = logT0 + z_slope log10(1+z)
+   * + mstar_slope (log10 M*[Msun] - 11) */
+  float virial_temperature_logT0;
+  float virial_temperature_z_slope;
+  float virial_temperature_mstar_slope;
+
+  /*! Upper limit on T_vir in all models (internal units; <= 0: none) */
+  float virial_temperature_max;
 
   /*! Above this density we should shut off cooling for heated particles */
   double adaf_heating_n_H_threshold_cgs;
@@ -356,6 +368,41 @@ struct black_holes_props {
   /*! A multiplicative factor 0. < f < 1. to multiply E_inject in the ADAF mode
    */
   float adaf_kick_factor;
+
+  /*! ADAF (whole-kernel mode): 0 = kick ISM gas, heat the rest; 1 = kick all
+   * eligible gas (decoupled winds are never eligible), and heat each kicked
+   * particle with the energy left above the kick speed cap */
+  int adaf_kick_all_gas;
+
+  /*! ADAF (whole-kernel mode): 1 = decoupled winds in the kernel (not jets,
+   * not gas with cooling off) also get their share of the ADAF energy, as
+   * for the other gas, but keep their decoupling (they are not relaunched) */
+  int adaf_heat_decoupled_gas;
+
+  /*! Feedback selection weight W(r/h) r0^2 / (r^2 + r0^2), with r0 this many
+   * (Plummer-equivalent) baryon softening lengths, normalised over the
+   * eligible gas only (0: plain W(r/h) over all kernel gas) */
+  float feedback_weight_r0_softening;
+
+  /*! 1 = the whole-kernel ADAF energy is shared with the same weight */
+  int feedback_weight_adaf;
+
+  /*! 1 = decoupled (non-jet) winds in a BH kernel that cannot climb out of
+   * it (kinetic energy relative to the BH below the potential difference to
+   * the kernel edge) recouple */
+  int recouple_bound_kernel_winds;
+
+  /*! ADAF (whole-kernel mode): 0 = jet particles get no ADAF energy; 1 = jet
+   * particles get their share, which first pays for the jet heating (the
+   * jet heating itself is unchanged), then adds to the jet kick in energy up
+   * to the ADAF kick speed cap, then heats up to the ADAF temperature cap;
+   * 2 = as 1 but all the rest adds to the jet kick, with no speed cap */
+  int adaf_energy_to_jet_particles;
+
+  /*! ADAF (whole-kernel mode): 1 = each particle's share first heats it up to
+   * the ADAF temperature cap, and only the rest kicks it (up to the ADAF
+   * kick speed cap); 0 = kick first, then heat with what is above the cap */
+  int adaf_heat_first;
 
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
@@ -470,6 +517,11 @@ struct black_holes_props {
 
   /*! Maximal distance to reposition, in units of softening length */
   float max_reposition_distance_ratio;
+
+  /*! If no gas within the repositioning distance is a target, reposition
+   * onto the lowest-potential target gas in the rest of the kernel (still
+   * only if its potential is below the BH's) */
+  int reposition_kernel_fallback;
 
   /*! 1: the repositioning distance is in units of the baryon softening (as
    * in EAGLE); 0: in units of h_BH / (Plummer-equivalent factor) */
@@ -1041,12 +1093,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
                                hydro_props->max_smoothing_iterations);
 
   /* Maximum smoothing length */
-  bp->h_max = parser_get_opt_param_float(params, "BlackHoles:h_max",
-                                         hydro_props->h_max);
+  bp->h_max = parser_get_opt_param_float(params, "BlackHoles:h_max", -1.f);
 
   /* Minimum smoothing length */
-  bp->h_min = parser_get_opt_param_float(params, "BlackHoles:h_min",
-                                         hydro_props->h_min);
+  bp->h_min = parser_get_opt_param_float(params, "BlackHoles:h_min", -1.f);
 
   /* Time integration properties */
   const float max_volume_change =
@@ -1076,9 +1126,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
   /* Conversion factor for internal mass to M_solar */
   bp->mass_to_solar_mass = 1.f / phys_const->const_solar_mass;
 
-  bp->min_gas_mass_for_nibbling = parser_get_param_float(
-      params, "ObsidianAGN:min_gas_mass_for_nibbling_Msun");
-  bp->min_gas_mass_for_nibbling /= bp->mass_to_solar_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  bp->min_gas_mass_for_nibbling = parser_get_param_mass(
+      params, "ObsidianAGN:min_gas_mass_for_nibbling_Msun",
+      phys_const->const_solar_mass);
 
   const double T_K_to_int =
       1. / units_cgs_conversion_factor(us, UNIT_CONV_TEMPERATURE);
@@ -1137,9 +1188,9 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   /* Floor on the galaxy stellar mass (also used for the firehose stream
    * radius of BH-driven winds); compulsory below if needed for suppression */
-  bp->minimum_galaxy_stellar_mass = parser_get_opt_param_float(
-      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun", 0.f);
-  bp->minimum_galaxy_stellar_mass /= bp->mass_to_solar_mass;
+  bp->minimum_galaxy_stellar_mass = parser_get_opt_param_mass(
+      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun", 0.,
+      phys_const->const_solar_mass);
 
   if (bp->suppress_growth == 4 || bp->suppress_growth == 5) {
     /* Mass loading used for the suppression; defaults to the stellar wind
@@ -1156,9 +1207,9 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
         parser_get_param_float(params, "KIARAFeedback:FIRE_eta_lower_slope");
     bp->FIRE_eta_upper_slope =
         parser_get_param_float(params, "KIARAFeedback:FIRE_eta_upper_slope");
-    bp->minimum_galaxy_stellar_mass = parser_get_param_float(
-        params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
-    bp->minimum_galaxy_stellar_mass /= bp->mass_to_solar_mass;
+    bp->minimum_galaxy_stellar_mass = parser_get_param_mass(
+        params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun",
+        phys_const->const_solar_mass);
     bp->wind_eta_suppression_redshift = parser_get_opt_param_float(
         params, "KIARAFeedback:wind_eta_suppression_redshift", 0.f);
   }
@@ -1389,9 +1440,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
     error("jet_launch_dir=%d but must be 0, 1, 2, 3 or 4", bp->jet_launch_dir);
   }
 
-  bp->jet_minimum_reservoir_mass = parser_get_param_float(
-      params, "ObsidianAGN:jet_minimum_reservoir_mass_Msun");
-  bp->jet_minimum_reservoir_mass /= bp->mass_to_solar_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  bp->jet_minimum_reservoir_mass = parser_get_param_mass(
+      params, "ObsidianAGN:jet_minimum_reservoir_mass_Msun",
+      phys_const->const_solar_mass);
 
   bp->lum_thresh_always_jet = parser_get_opt_param_float(
       params, "ObsidianAGN:lum_thresh_always_jet_1e45_erg_s", 0.f);
@@ -1409,17 +1461,34 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->adaf_coupling =
       parser_get_param_float(params, "ObsidianAGN:adaf_coupling");
-  bp->adaf_max_coupling = parser_get_opt_param_float(
-      params, "ObsidianAGN:adaf_max_coupling", bp->adaf_coupling);
   bp->adaf_z_scaling =
       parser_get_opt_param_float(params, "ObsidianAGN:adaf_z_scaling", 0.f);
-  if (bp->adaf_z_scaling > 0. &&
-      bp->adaf_max_coupling <= fabs(bp->adaf_coupling)) {
-    error(
-        "adaf_z_scaling (%g) has no effect since adaf_max_coupling (%g) <= "
-        "adaf_coupling (%g); set adaf_max_coupling > adaf_coupling or else "
-        "set adaf_z_scaling = 0.",
-        bp->adaf_z_scaling, bp->adaf_max_coupling, bp->adaf_coupling);
+  bp->adaf_coupling_z0 = fabs(bp->adaf_coupling);
+  if (bp->adaf_z_scaling > 0.f) {
+    /* adaf_coupling used to be the z=0 value, scaled up to adaf_max_coupling;
+     * it is now the high-z value, falling to adaf_coupling_z0 at z=0 */
+    if (parser_get_opt_param_float(params, "ObsidianAGN:adaf_max_coupling",
+                                   -1.f) >= 0.f)
+      error(
+          "ObsidianAGN:adaf_max_coupling has been removed. With "
+          "adaf_z_scaling > 0, adaf_coupling is now the high-z (maximum) "
+          "coupling and adaf_coupling_z0 the z=0 value.");
+    bp->adaf_coupling_z0 =
+        parser_get_param_float(params, "ObsidianAGN:adaf_coupling_z0");
+    if (bp->adaf_coupling_z0 <= 0.f ||
+        bp->adaf_coupling_z0 >= fabs(bp->adaf_coupling))
+      error(
+          "ObsidianAGN:adaf_coupling_z0 (%g) must be > 0 and < adaf_coupling "
+          "(%g) when adaf_z_scaling > 0.",
+          bp->adaf_coupling_z0, fabs(bp->adaf_coupling));
+    if (engine_rank == 0)
+      message(
+          "ADAF coupling (and jet efficiency) falls from %g at z >= %.2f to "
+          "%g at z=0 as (1+z)^%g.",
+          fabs(bp->adaf_coupling),
+          pow(fabs(bp->adaf_coupling) / bp->adaf_coupling_z0,
+              1. / bp->adaf_z_scaling) - 1.,
+          bp->adaf_coupling_z0, bp->adaf_z_scaling);
   }
   bp->quasar_coupling =
       parser_get_param_float(params, "ObsidianAGN:quasar_coupling");
@@ -1525,9 +1594,42 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
     error("adaf_kick_factor must be >= 0 and <= 1.");
   }
 
+  bp->adaf_kick_all_gas =
+      parser_get_opt_param_int(params, "ObsidianAGN:adaf_kick_all_gas", 0);
+
+  bp->adaf_heat_decoupled_gas = parser_get_opt_param_int(
+      params, "ObsidianAGN:adaf_heat_decoupled_gas", 0);
+
+  bp->feedback_weight_r0_softening = parser_get_opt_param_float(
+      params, "ObsidianAGN:feedback_weight_r0_softening", 0.f);
+  if (bp->feedback_weight_r0_softening < 0.f) {
+    error("feedback_weight_r0_softening must be >= 0.");
+  }
+  bp->feedback_weight_adaf =
+      parser_get_opt_param_int(params, "ObsidianAGN:feedback_weight_adaf", 0);
+  if (bp->feedback_weight_adaf && bp->feedback_weight_r0_softening <= 0.f) {
+    error("feedback_weight_adaf needs feedback_weight_r0_softening > 0.");
+  }
+
+  bp->recouple_bound_kernel_winds = parser_get_opt_param_int(
+      params, "ObsidianAGN:recouple_bound_kernel_winds", 0);
+
+  bp->adaf_energy_to_jet_particles = parser_get_opt_param_int(
+      params, "ObsidianAGN:adaf_energy_to_jet_particles", 0);
+  if (bp->adaf_energy_to_jet_particles < 0 ||
+      bp->adaf_energy_to_jet_particles > 2)
+    error("adaf_energy_to_jet_particles must be 0, 1 or 2.");
+
+  bp->adaf_heat_first =
+      parser_get_opt_param_int(params, "ObsidianAGN:adaf_heat_first", 0);
+
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);
   bp->adaf_wind_speed *= bp->kms_to_internal;
+  if (bp->adaf_heat_first && bp->adaf_wind_speed >= 0.f)
+    error(
+        "adaf_heat_first needs adaf_wind_speed_km_s < 0 (kick speed from the "
+        "energy left after heating, with |value| as the cap).");
 
   bp->adaf_wind_min_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_min_speed_km_s", 0.f);
@@ -1639,9 +1741,23 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->virial_temperature_model = parser_get_opt_param_int(
       params, "ObsidianAGN:virial_temperature_model", 0);
-  if (bp->virial_temperature_model != 0 && bp->virial_temperature_model != 1)
-    error("ObsidianAGN:virial_temperature_model must be 0 (M_BH, Zhang+23) "
-          "or 1 (host galaxy M*, Moster+13)");
+  if (bp->virial_temperature_model < 0 || bp->virial_temperature_model > 3)
+    error("ObsidianAGN:virial_temperature_model must be 0 (M_BH, Zhang+23), "
+          "1 (host galaxy M*, Moster+13), 2 (host galaxy M*, power law) or 3 "
+          "(FoF host halo mass)");
+
+  /* Model 2 defaults: fit to the central galaxies of a KIARA s50n512 run
+   * (z = 0-3, M* > 10^10.5 Msun, 0.12 dex scatter), with T_vir from their
+   * M200c by the same formula as models 0 and 1 */
+  bp->virial_temperature_logT0 = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_logT0", 6.19f);
+  bp->virial_temperature_z_slope = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_z_slope", 1.25f);
+  bp->virial_temperature_mstar_slope = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_mstar_slope", 0.70f);
+  bp->virial_temperature_max = parser_get_opt_param_float(
+      params, "ObsidianAGN:virial_temperature_max_K", 0.f);
+  bp->virial_temperature_max *= T_K_to_int;
 
   bp->adaf_heating_n_H_threshold_cgs = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_heating_n_H_threshold_cgs", 0.13f);
@@ -1684,9 +1800,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
   bp->bondi_alpha =
       parser_get_opt_param_float(params, "ObsidianAGN:bondi_alpha", 1.f);
 
-  bp->minimum_black_hole_mass_unresolved = parser_get_param_float(
-      params, "ObsidianAGN:minimum_black_hole_mass_unresolved_Msun");
-  bp->minimum_black_hole_mass_unresolved /= bp->mass_to_solar_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  bp->minimum_black_hole_mass_unresolved = parser_get_param_mass(
+      params, "ObsidianAGN:minimum_black_hole_mass_unresolved_Msun",
+      phys_const->const_solar_mass);
 
   bp->minimum_black_hole_mass_v_kick = parser_get_param_float(
       params, "ObsidianAGN:minimum_black_hole_mass_v_kick_Msun");
@@ -1707,6 +1824,8 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       params, "ObsidianAGN:reposition_radius_from_softening", 1);
   bp->reposition_min_sf_ngbs = parser_get_opt_param_int(
       params, "ObsidianAGN:reposition_min_sf_ngbs", 1);
+  bp->reposition_kernel_fallback = parser_get_opt_param_int(
+      params, "ObsidianAGN:reposition_kernel_fallback", 0);
 
   bp->with_reposition_velocity_threshold = parser_get_param_int(
       params, "ObsidianAGN:with_reposition_velocity_threshold");
@@ -1933,10 +2052,20 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
           "Black hole ADAF jets use the full MAD efficiency (jet energy not "
           "all taken from the spin)");
     }
+    if (bp->h_max > 0.f || bp->h_min > 0.f)
+      message("Black hole smoothing length limits (co-moving): h_min %g, "
+              "h_max %g (<= 0: the hydro limit)",
+              bp->h_min, bp->h_max);
     if (bp->torque_accretion_max_radius_softening > 0.f) {
       message("Black hole torque accretion uses cold gas within %g softening "
               "lengths",
               bp->torque_accretion_max_radius_softening);
+    }
+    if (bp->feedback_weight_r0_softening > 0.f) {
+      message("Black hole feedback selection weight W r0^2/(r^2+r0^2), r0 = "
+              "%g softening lengths, over eligible gas%s",
+              bp->feedback_weight_r0_softening,
+              bp->feedback_weight_adaf ? " (also the ADAF energy)" : "");
     }
     message("Black hole jet recouple factor is %g", f_jet_recouple);
     message("Black hole quasar radiative efficiency is %g", bp->epsilon_r);
@@ -2121,6 +2250,25 @@ INLINE static void black_holes_struct_restore(
     const struct black_holes_props *props, FILE *stream) {
   restart_read_blocks((void *)props, sizeof(struct black_holes_props), 1,
                       stream, NULL, "black holes props");
+}
+
+/**
+ * @brief Convert the mass parameters given as multiples of the gas particle
+ * mass ("<x> mgas") to internal units, once the initial conditions are read.
+ *
+ * @param bp The #black_holes_props.
+ * @param m_gas The mean initial gas particle mass (internal units).
+ */
+INLINE static void black_holes_props_resolve_gas_mass(
+    struct black_holes_props *bp, const double m_gas) {
+  parser_mass_resolve(&bp->min_gas_mass_for_nibbling, m_gas,
+                      "ObsidianAGN:min_gas_mass_for_nibbling_Msun");
+  parser_mass_resolve(&bp->jet_minimum_reservoir_mass, m_gas,
+                      "ObsidianAGN:jet_minimum_reservoir_mass_Msun");
+  parser_mass_resolve(&bp->minimum_black_hole_mass_unresolved, m_gas,
+                      "ObsidianAGN:minimum_black_hole_mass_unresolved_Msun");
+  parser_mass_resolve(&bp->minimum_galaxy_stellar_mass, m_gas,
+                      "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
 }
 
 #endif /* SWIFT_OBSIDIAN_BLACK_HOLES_PROPERTIES_H */

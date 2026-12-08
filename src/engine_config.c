@@ -208,6 +208,11 @@ void engine_config(int restart, int fof, struct engine *e,
   e->restart_next = 0;
   e->restart_dt = 0;
   e->run_fof = 0;
+  e->fof_current = NULL;
+#ifdef WITH_FOF_GALAXIES
+  e->run_fof_galaxy = 0;
+  e->fof_galaxy_ids = NULL;
+#endif
 
   /* Seed rand(). */
   srand(clocks_random_seed());
@@ -763,7 +768,7 @@ void engine_config(int restart, int fof, struct engine *e,
       }
 
       if (e->policy & engine_policy_fof &&
-          e->fof_properties->seed_black_holes_enabled) {
+          e->fof_properties->periodic_calls) {
 
         if (e->delta_time_fof <= 1.)
           error("Time between FOF (%e) must be > 1.", e->delta_time_fof);
@@ -774,6 +779,22 @@ void engine_config(int restart, int fof, struct engine *e,
               "simulation start a=%e.",
               e->a_first_fof_call, e->cosmology->a_begin);
       }
+
+#ifdef WITH_FOF_GALAXIES
+      if (e->policy & engine_policy_fof && e->fof_galaxy_properties != NULL &&
+          e->fof_galaxy_properties->periodic_calls) {
+
+        if (e->delta_time_fof_galaxy <= 1.)
+          error("Time between FOFGalaxies calls (%e) must be > 1.",
+                e->delta_time_fof_galaxy);
+
+        if (e->a_first_fof_galaxy_call < e->cosmology->a_begin)
+          error(
+              "Scale-factor of first FOFGalaxies call (%e) must be after the "
+              "simulation start a=%e.",
+              e->a_first_fof_galaxy_call, e->cosmology->a_begin);
+      }
+#endif
 
     } else {
 
@@ -850,10 +871,15 @@ void engine_config(int restart, int fof, struct engine *e,
     }
 
     /* Find the time of the first stf output */
-    if (e->policy & engine_policy_fof &&
-        e->fof_properties->seed_black_holes_enabled) {
+    if (e->policy & engine_policy_fof && e->fof_properties->periodic_calls) {
       engine_compute_next_fof_time(e);
     }
+#ifdef WITH_FOF_GALAXIES
+    if (e->policy & engine_policy_fof && e->fof_galaxy_properties != NULL &&
+        e->fof_galaxy_properties->periodic_calls) {
+      engine_compute_next_fof_galaxy_time(e);
+    }
+#endif
 
     /* Check that we are invoking VELOCIraptor only if we have it */
     if (e->snapshot_invoke_stf &&

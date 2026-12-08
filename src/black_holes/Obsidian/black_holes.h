@@ -298,11 +298,13 @@ __attribute__((always_inline)) INLINE static void black_holes_evolve_spin(
 }
 
 /**
- * @brief Redshift boost of the ADAF coupling relative to adaf_coupling.
+ * @brief Redshift scaling of the ADAF coupling relative to adaf_coupling.
  *
- * The coupling is min(adaf_coupling * (1+z)^adaf_z_scaling,
- * adaf_max_coupling); this returns that value divided by adaf_coupling,
- * so it can also be applied to the jet efficiency.
+ * adaf_coupling is the full (high-redshift) coupling. With adaf_z_scaling > 0
+ * the coupling is min(adaf_coupling_z0 * (1+z)^adaf_z_scaling, adaf_coupling),
+ * falling to adaf_coupling_z0 at z=0. This returns that value divided by
+ * adaf_coupling (<= 1), which also scales the jet efficiency, so the jets are
+ * at full power at high z and weaker at low z.
  *
  * @param props The properties of the black hole scheme.
  * @param cosmo The current cosmological model.
@@ -313,8 +315,9 @@ get_black_hole_adaf_z_scaling(const struct black_holes_props *props,
   const double coupling = fabs(props->adaf_coupling);
   if (props->adaf_z_scaling <= 0.f || coupling <= 0.) return 1.;
 
-  const double boosted = coupling * pow(1. + cosmo->z, props->adaf_z_scaling);
-  return fmin(boosted, props->adaf_max_coupling) / coupling;
+  const double scaled =
+      props->adaf_coupling_z0 * pow(1. + cosmo->z, props->adaf_z_scaling);
+  return fmin(scaled, coupling) / coupling;
 }
 
 /**
@@ -667,10 +670,11 @@ get_black_hole_accretion_factor(const struct black_holes_props *props,
               ? props->adaf_f_accretion_reference_jet_efficiency
               : get_black_hole_jet_efficiency(bp, props);
 
-      /* Scale jet efficiency with the ADAF coupling, as for the jet itself */
+      /* Not scaled with the ADAF z-scaling: with psi_jet,sub >> 1 that would
+       * make M_dot,acc ~ 1/scaling and cancel the scaling of the jet and ADAF
+       * energies for a given inflow, only changing the BH growth */
       const float jet_subgrid_mass_loading =
           2.f * jet_efficiency_subgrid *
-          get_black_hole_adaf_z_scaling(props, cosmo) *
           (phys_const->const_speed_light_c / jet_subgrid_velocity) *
           (phys_const->const_speed_light_c / jet_subgrid_velocity);
       /* f_acc = 1 / (1 + psi_jet,sub + psi_ADAF), as in the props setup */
@@ -763,6 +767,29 @@ __attribute__((always_inline)) INLINE static float black_holes_compute_timestep(
  * @param bp The particle to act upon
  * @param props The properties of the black holes model.
  */
+/**
+ * @brief Zero the cumulative feedback energy accounting of a BH.
+ *
+ * @param bp The black hole particle.
+ */
+__attribute__((always_inline)) INLINE static void
+black_holes_reset_feedback_accounting(struct bpart *bp) {
+  bp->fb_eligible_mass = 0.f;
+  bp->fb_eligible_wt_sum = 0.f;
+  bp->fb_adaf_E_avail = 0.;
+  bp->fb_adaf_E_kick = 0.;
+  bp->fb_adaf_E_heat = 0.;
+  bp->fb_adaf_E_lost_vcap = 0.;
+  bp->fb_adaf_E_lost_Tcap = 0.;
+  bp->fb_jet_E = 0.;
+  bp->fb_adaf_M_kick = 0.;
+  bp->fb_adaf_M_heat = 0.;
+  bp->fb_adaf_E_step = 0.;
+  bp->fb_jet_E_kick = 0.;
+  bp->fb_jet_E_heat = 0.;
+  bp->fb_jet_M_kick = 0.;
+}
+
 __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
     struct bpart *bp, const struct black_holes_props *props) {
 
@@ -812,6 +839,7 @@ __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
   bp->number_of_direct_gas_swallows = 0;
   bp->number_of_repositions = 0;
   bp->number_of_reposition_attempts = 0;
+  bp->number_of_kernel_fallback_attempts = 0;
   bp->number_of_time_steps = 0;
   bp->last_minor_merger_time = -1.;
   bp->last_major_merger_time = -1.;
@@ -843,6 +871,7 @@ __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
   bp->jet_mass_kicked_this_step = 0.f;
   bp->adaf_energy_to_dump = 0.f;
   bp->adaf_energy_used_this_step = 0.f;
+  black_holes_reset_feedback_accounting(bp);
 
   /* Spin tracking (NLT): ICs without spins get the seed spin, and those
    * without a spin direction get a random one, as for newly seeded BHs */
@@ -919,11 +948,19 @@ __attribute__((always_inline)) INLINE static void black_holes_init_bpart(
   bp->reposition.delta_x[2] = -FLT_MAX;
   bp->reposition.min_potential = FLT_MAX;
   bp->reposition.potential = FLT_MAX;
+  bp->reposition.min_potential_far = FLT_MAX;
+  bp->reposition.delta_x_far[0] = -FLT_MAX;
+  bp->reposition.delta_x_far[1] = -FLT_MAX;
+  bp->reposition.delta_x_far[2] = -FLT_MAX;
   bp->accretion_rate = 0.f;             /* Optionally accumulated ngb-by-ngb */
   bp->bondi_accretion_rate = 0.f;       /* Optionally accumulated ngb-by-ngb */
   bp->mass_at_start_of_step = bp->mass; /* bp->mass may grow in nibbling mode */
   bp->m_dot_inflow = 0.f;               /* reset accretion rate */
   bp->kernel_wt_sum = 0.f;
+  bp->fb_eligible_mass = 0.f;
+  bp->fb_eligible_wt_sum = 0.f;
+  bp->fb_sel_wt_sum = 0.f;
+  bp->kernel_max_potential = -FLT_MAX;
 
   /* update the reservoir */
   bp->jet_mass_reservoir -= bp->jet_mass_kicked_this_step;
@@ -1341,9 +1378,12 @@ __attribute__((always_inline)) INLINE static void black_holes_swallow_bpart(
                            bpi_dyn_mass * bpi->v[1] + bpj_dyn_mass * bpj->v[1],
                            bpi_dyn_mass * bpi->v[2] + bpj_dyn_mass * bpj->v[2]};
 
-  bpi->v[0] = BH_mom[0] / bpi->mass;
-  bpi->v[1] = BH_mom[1] / bpi->mass;
-  bpi->v[2] = BH_mom[2] / bpi->mass;
+  /* Divide by the pre-merger total dynamical mass so that the remnant
+   * moves with the centre-of-mass velocity */
+  const float total_dyn_mass = bpi_dyn_mass + bpj_dyn_mass;
+  bpi->v[0] = BH_mom[0] / total_dyn_mass;
+  bpi->v[1] = BH_mom[1] / total_dyn_mass;
+  bpi->v[2] = BH_mom[2] / total_dyn_mass;
   bpi->gpart->v_full[0] = bpi->v[0];
   bpi->gpart->v_full[1] = bpi->v[1];
   bpi->gpart->v_full[2] = bpi->v[2];
@@ -1361,6 +1401,19 @@ __attribute__((always_inline)) INLINE static void black_holes_swallow_bpart(
   bpi->accretion_disk_bondi_mass += bpj->accretion_disk_bondi_mass;
   bpi->unresolved_mass_reservoir += bpj->unresolved_mass_reservoir;
   bpi->adaf_energy_to_dump += bpj->adaf_energy_to_dump;
+
+  /* Feedback energy accounting (diagnostics) */
+  bpi->fb_adaf_E_avail += bpj->fb_adaf_E_avail;
+  bpi->fb_adaf_E_kick += bpj->fb_adaf_E_kick;
+  bpi->fb_adaf_E_heat += bpj->fb_adaf_E_heat;
+  bpi->fb_adaf_E_lost_vcap += bpj->fb_adaf_E_lost_vcap;
+  bpi->fb_adaf_E_lost_Tcap += bpj->fb_adaf_E_lost_Tcap;
+  bpi->fb_jet_E += bpj->fb_jet_E;
+  bpi->fb_adaf_M_kick += bpj->fb_adaf_M_kick;
+  bpi->fb_adaf_M_heat += bpj->fb_adaf_M_heat;
+  bpi->fb_jet_E_kick += bpj->fb_jet_E_kick;
+  bpi->fb_jet_E_heat += bpj->fb_jet_E_heat;
+  bpi->fb_jet_M_kick += bpj->fb_jet_M_kick;
 
   /* Total mass ever accreted, as in EAGLE */
   bpi->total_accreted_mass += bpj->total_accreted_mass;
@@ -1460,8 +1513,19 @@ black_holes_moster13_log_mstar(const double log_Mh, const double z) {
  * T_vir = 9.52e7 K (M_h / 1e15 Msun)^(2/3) (1 + z), with M_h >= 6.3e11 Msun
  * and M_h estimated either from the BH mass (by-eye fit to Fig. 6 of
  * Zhang+23, 2305.06803; virial_temperature_model 0) or from the host galaxy
- * stellar mass by inverting the Moster+13 relation (model 1). Model 1 falls
- * back to model 0 when the BH has no host galaxy yet.
+ * stellar mass by inverting the Moster+13 relation (model 1). Models 1 and 2
+ * fall back to model 0 when the BH has no host galaxy yet.
+ *
+ * Model 1 breaks down at the high-mass end: the Moster+13 M*(M_h) is very
+ * flat there at high z (M* ~ M_h^0.17 at z = 2), so galaxies above it map
+ * onto enormous haloes (up to the 1e16 Msun limit, T_vir ~ 1e9 K).
+ * Model 2 is a direct power law in M*,
+ *   log10 T_vir = logT0 + z_slope log10(1+z) + mstar_slope (log10 M* - 11),
+ * fit to the simulated central galaxies; the same M_h >= 6.3e11 Msun floor
+ * applies. Model 3 uses the FoF mass of the host halo from the on-the-fly
+ * halo finder (FOF:periodic_calls), falling back to model 0 for BHs not
+ * (yet) in a halo. ObsidianAGN:virial_temperature_max_K caps T_vir in all
+ * models.
  *
  * The M_BH-based estimate tracks the simulated BH-halo relation: BHs that
  * sit above Zhang+23 get a T_vir several times that of their real halo.
@@ -1477,8 +1541,34 @@ black_holes_virial_temperature(const struct black_holes_props *props,
   const double mstar_msun =
       bp->galaxy_data.stellar_mass * props->mass_to_solar_mass;
   double halo_mass;
+  double T_vir;
 
-  if (props->virial_temperature_model == 1 && mstar_msun > 0.) {
+  /* T_vir of the halo-mass floor */
+  const double T_floor = 9.52e7 * pow(6.3e11 * 1.e-15, 0.6666) *
+                         props->T_K_to_int * (1. + cosmo->z);
+
+  if (props->virial_temperature_model == 2 && mstar_msun > 0.) {
+    const double log_T =
+        props->virial_temperature_logT0 +
+        props->virial_temperature_z_slope * log10(1. + cosmo->z) +
+        props->virial_temperature_mstar_slope * (log10(mstar_msun) - 11.);
+    T_vir = fmax(pow(10., log_T) * props->T_K_to_int, T_floor);
+    if (props->virial_temperature_max > 0.f)
+      T_vir = fmin(T_vir, props->virial_temperature_max);
+    return T_vir;
+  }
+
+#ifdef WITH_FOF_GALAXIES
+  /* Model 3: the FoF mass of the host halo, from the halo finder */
+  const double halo_mass_fof =
+      bp->galaxy_data.halo_mass * props->mass_to_solar_mass;
+#else
+  const double halo_mass_fof = 0.;
+#endif
+
+  if (props->virial_temperature_model == 3 && halo_mass_fof > 0.) {
+    halo_mass = halo_mass_fof;
+  } else if (props->virial_temperature_model == 1 && mstar_msun > 0.) {
     /* Bisect the monotonic Moster+13 M*(M_h) for M_h in [1e9, 1e16] Msun */
     const double target = log10(mstar_msun);
     double lo = 9., hi = 16.;
@@ -1503,8 +1593,11 @@ black_holes_virial_temperature(const struct black_holes_props *props,
   }
   if (halo_mass < 6.3e11) halo_mass = 6.3e11;
 
-  return 9.52e7 * pow(halo_mass * 1.e-15, 0.6666) * props->T_K_to_int *
-         (1. + cosmo->z);
+  T_vir = 9.52e7 * pow(halo_mass * 1.e-15, 0.6666) * props->T_K_to_int *
+          (1. + cosmo->z);
+  if (props->virial_temperature_max > 0.f)
+    T_vir = fmin(T_vir, props->virial_temperature_max);
+  return T_vir;
 }
 
 /**
@@ -1543,6 +1636,10 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
 
   /* Host halo T_vir for this step's jet heating and ADAF heating cap */
   bp->virial_temperature = black_holes_virial_temperature(props, bp, cosmo);
+
+  /* The last step's ADAF energy was accounted in this step's swallow loop */
+  bp->fb_adaf_E_avail += bp->fb_adaf_E_step;
+  bp->fb_adaf_E_step = 0.;
 
   if (dt == 0. || bp->rho_gas == 0. || bp->h == 0.) return;
 
@@ -2068,6 +2165,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->adaf_energy_to_dump =
           adaf_ramp * get_black_hole_coupling(bp, props, cosmo, phys_const) *
           props->adaf_disk_efficiency * bp->accretion_rate * c * c * dt;
+      bp->fb_adaf_E_step = bp->adaf_energy_to_dump;
     } else {
       const float adaf_v2 = bp->v_kick * bp->v_kick;
       const float mass_this_step =
@@ -2086,7 +2184,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->radiative_luminosity > lum_thresh_always_jet) {
 
     float jet_velocity = black_hole_compute_jet_velocity(bp, cosmo, props);
-    /* If ADAF coupling is variable, scale jet efficiency by same factor */
+    /* If the ADAF coupling falls with redshift, so does the jet efficiency */
     const float jet_efficiency =
         get_black_hole_jet_efficiency(bp, props) *
         get_black_hole_adaf_z_scaling(props, cosmo);
@@ -2122,6 +2220,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
        * speed is scaled by sqrt(jet_ramp) */
       bp->jet_power = 0.5 * bp->jet_mass_loading * bp->accretion_rate *
                       jet_velocity * jet_velocity * jet_ramp;
+      bp->fb_jet_E += bp->jet_power * dt;
     }
   }
 
@@ -2204,6 +2303,12 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
 #ifdef OBSIDIAN_BH_DETAILS
   const float galaxy_sfr_details =
       bp->galaxy_data.stellar_mass * bp->galaxy_data.specific_sfr;
+  /* Energy, internal units to erg */
+  const double E_cgs = props->conv_factor_mass_to_cgs *
+                       (props->conv_factor_length_to_cgs /
+                        props->conv_factor_time_to_cgs) *
+                       (props->conv_factor_length_to_cgs /
+                        props->conv_factor_time_to_cgs);
   printf(
       "BH_DETAILS "
       "z=%2.12f bid=%lld galM*=%g galSFR=%g"
@@ -2216,7 +2321,10 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       " Lgasx=%g Lgasy=%g Lgasz=%g  Lbhx=%g Lbhy=%g Lbhz=%g"
       " Lrad=%g state=%d facc=%g radeff=%g"
       " fedd=%g madaf=%g tdyn=%g fsupp=%g vkick=%g spin=%g jeteff=%g"
-      " fbondi=%g\n",
+      " fbondi=%g"
+      " felig=%g EadafAvail=%g EadafKick=%g EadafHeat=%g EadafLostV=%g"
+      " EadafLostT=%g Ejet=%g MadafKick=%g MadafHeat=%g EjetKick=%g"
+      " EjetHeat=%g MjetKick=%g\n",
       cosmo->z, bp->id, galaxy_mstar * props->mass_to_solar_mass,
       galaxy_sfr_details * props->mass_to_solar_mass / props->time_to_yr,
       bp->mass * props->mass_to_solar_mass,
@@ -2255,7 +2363,15 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->eddington_fraction, my_adaf_mass_limit * props->mass_to_solar_mass,
       1.f / tdyn_inv * 1.e-6 * props->time_to_yr, f_suppress,
       bp->v_kick / props->kms_to_internal, bp->spin,
-      get_black_hole_jet_efficiency(bp, props), bp->bondi_fraction);
+      get_black_hole_jet_efficiency(bp, props), bp->bondi_fraction,
+      (bp->ngb_mass > 0.f) ? bp->fb_eligible_mass / bp->ngb_mass : 0.f,
+      bp->fb_adaf_E_avail * E_cgs, bp->fb_adaf_E_kick * E_cgs,
+      bp->fb_adaf_E_heat * E_cgs, bp->fb_adaf_E_lost_vcap * E_cgs,
+      bp->fb_adaf_E_lost_Tcap * E_cgs, bp->fb_jet_E * E_cgs,
+      bp->fb_adaf_M_kick * props->mass_to_solar_mass,
+      bp->fb_adaf_M_heat * props->mass_to_solar_mass,
+      bp->fb_jet_E_kick * E_cgs, bp->fb_jet_E_heat * E_cgs,
+      bp->fb_jet_M_kick * props->mass_to_solar_mass);
 #endif
 
 #ifdef RT_KIARA
@@ -2464,6 +2580,18 @@ __attribute__((always_inline)) INLINE static void black_holes_end_reposition(
     bp->reposition.delta_x[1] = -FLT_MAX;
     bp->reposition.delta_x[2] = -FLT_MAX;
     return;
+  }
+
+  /* No target within the repositioning distance: fall back on the best
+   * target in the rest of the kernel (checked against the BH's own
+   * potential below like any other) */
+  if (bp->reposition.min_potential == FLT_MAX &&
+      bp->reposition.min_potential_far != FLT_MAX) {
+    bp->reposition.min_potential = bp->reposition.min_potential_far;
+    bp->reposition.delta_x[0] = bp->reposition.delta_x_far[0];
+    bp->reposition.delta_x[1] = bp->reposition.delta_x_far[1];
+    bp->reposition.delta_x[2] = bp->reposition.delta_x_far[2];
+    bp->number_of_kernel_fallback_attempts++;
   }
 
   /* First check: did we find any eligible neighbour particle to jump to? */
@@ -2694,6 +2822,7 @@ INLINE static void black_holes_create_from_gas(
   bp->galaxy_data.gas_mass = p->galaxy_data.gas_mass;
   bp->galaxy_data.specific_sfr = p->galaxy_data.specific_sfr;
   bp->galaxy_data.sfr_radius = p->galaxy_data.sfr_radius;
+  bp->galaxy_data.halo_mass = p->galaxy_data.halo_mass;
 
   /* Initial seed mass */
   bp->subgrid_mass = props->subgrid_seed_mass;
@@ -2711,6 +2840,7 @@ INLINE static void black_holes_create_from_gas(
   bp->number_of_gas_swallows = 0;
   bp->number_of_direct_gas_swallows = 0;
   bp->number_of_time_steps = 0;
+  black_holes_reset_feedback_accounting(bp);
 
   /* Seed spin (NLT) with a random direction */
   bp->spin = props->seed_spin;
@@ -2724,6 +2854,7 @@ INLINE static void black_holes_create_from_gas(
   /* We haven't repositioned yet, nor attempted it */
   bp->number_of_repositions = 0;
   bp->number_of_reposition_attempts = 0;
+  bp->number_of_kernel_fallback_attempts = 0;
   bp->last_repos_vel = 0.f;
   bp->df_accel[0] = 0.f;
   bp->df_accel[1] = 0.f;

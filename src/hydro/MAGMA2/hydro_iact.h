@@ -668,34 +668,9 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
      * a sign flip for pj */
     hydro_get_average_kernel_gradient(pi, pj, G_i, G_j, G_ij);
 
-    /* Compute from j perspective to ensure perfectly anti-symmetric */
-    G_j[0] = 0.;
-    G_j[1] = 0.;
-    G_j[2] = 0.;
-
-    G_i[0] = 0.;
-    G_i[1] = 0.;
-    G_i[2] = 0.;
-
-    /* Swap G_i and G_j */
-    hydro_mat3x3_vec3_dot(pj->gradients.correction_matrix, dx_ij, G_j);
-    hydro_mat3x3_vec3_dot(pi->gradients.correction_matrix, dx_ij, G_i);
-
-    G_j[0] *= wj * hj_inv_dim;
-    G_j[1] *= wj * hj_inv_dim;
-    G_j[2] *= wj * hj_inv_dim;
-
-    G_i[0] *= wi * hi_inv_dim;
-    G_i[1] *= wi * hi_inv_dim;
-    G_i[2] *= wi * hi_inv_dim;
-
-    hydro_real_t G_ji[3] = {0., 0., 0.};
-    hydro_get_average_kernel_gradient(pj, pi, G_j, G_i, G_ji);
-
-    /* Average the two estimators */
-    G_ij[0] = 0.5 * (G_ij[0] - G_ji[0]);
-    G_ij[1] = 0.5 * (G_ij[1] - G_ji[1]);
-    G_ij[2] = 0.5 * (G_ij[2] - G_ji[2]);
+    /* The same estimate from j's perspective (dx_ij, i and j swapped) is
+     * exactly -G_ij: negation is exact and the averaging is symmetric in i
+     * and j, so G_ij is already perfectly anti-symmetric. */
 
     /* Check if G_ij is extremely misaligned with the radial direction */
     G_ij_norm = hydro_vec3_norm(G_ij);
@@ -767,17 +742,15 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
     /* Important: Rosswog 2020 h_i and h_j are without kernel_gamma. Therefore,
      * use xi and xj in the slope limiting procedure. */
 
-    /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_vec =
-        hydro_vector_van_leer_phi(pi->gradients.velocity_tensor,
-                                  pj->gradients.velocity_tensor, dx_ij, xi, xj);
-
-    const hydro_real_t phi_ji_vec =
-        hydro_vector_van_leer_phi(pj->gradients.velocity_tensor,
-                                  pi->gradients.velocity_tensor, dx_ji, xj, xi);
+    /* Compute global Van Leer limiter (scalar, not component-wise), the
+     * same from both particles' perspectives. The damping is shared by the
+     * velocity and internal energy limiters. */
+    const hydro_real_t van_leer_damping = hydro_van_leer_damping(xi, xj);
+    hydro_real_t phi_vec_sym = hydro_vector_van_leer_phi_sym(
+        pi->gradients.velocity_tensor, pj->gradients.velocity_tensor, dx_ij,
+        van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_vec_sym = fmin(phi_ij_vec, phi_ji_vec);
     phi_vec_sym = fmin(1., phi_vec_sym);
     phi_vec_sym = fmax(0., phi_vec_sym);
 
@@ -820,13 +793,10 @@ __attribute__((always_inline)) INLINE static void runner_iact_force(
     hydro_real_t uj_reconstructed = 0.;
 
     /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_scalar = hydro_scalar_van_leer_phi(
-        pi->gradients.u, pj->gradients.u, dx_ij, xi, xj);
-    const hydro_real_t phi_ji_scalar = hydro_scalar_van_leer_phi(
-        pj->gradients.u, pi->gradients.u, dx_ji, xj, xi);
+    hydro_real_t phi_scalar_sym = hydro_scalar_van_leer_phi_sym(
+        pi->gradients.u, pj->gradients.u, dx_ij, van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_scalar_sym = fmin(phi_ij_scalar, phi_ji_scalar);
     phi_scalar_sym = fmin(1., phi_scalar_sym);
     phi_scalar_sym = fmax(0., phi_scalar_sym);
 
@@ -1198,34 +1168,9 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
      * a sign flip for pj */
     hydro_get_average_kernel_gradient(pi, pj, G_i, G_j, G_ij);
 
-    /* Compute from j perspective to ensure perfectly anti-symmetric */
-    G_j[0] = 0.;
-    G_j[1] = 0.;
-    G_j[2] = 0.;
-
-    G_i[0] = 0.;
-    G_i[1] = 0.;
-    G_i[2] = 0.;
-
-    /* Swap G_i and G_j */
-    hydro_mat3x3_vec3_dot(pj->gradients.correction_matrix, dx_ij, G_j);
-    hydro_mat3x3_vec3_dot(pi->gradients.correction_matrix, dx_ij, G_i);
-
-    G_j[0] *= wj * hj_inv_dim;
-    G_j[1] *= wj * hj_inv_dim;
-    G_j[2] *= wj * hj_inv_dim;
-
-    G_i[0] *= wi * hi_inv_dim;
-    G_i[1] *= wi * hi_inv_dim;
-    G_i[2] *= wi * hi_inv_dim;
-
-    hydro_real_t G_ji[3] = {0., 0., 0.};
-    hydro_get_average_kernel_gradient(pj, pi, G_j, G_i, G_ji);
-
-    /* Average the two estimators */
-    G_ij[0] = 0.5 * (G_ij[0] - G_ji[0]);
-    G_ij[1] = 0.5 * (G_ij[1] - G_ji[1]);
-    G_ij[2] = 0.5 * (G_ij[2] - G_ji[2]);
+    /* The same estimate from j's perspective (dx_ij, i and j swapped) is
+     * exactly -G_ij: negation is exact and the averaging is symmetric in i
+     * and j, so G_ij is already perfectly anti-symmetric. */
 
     /* Check if G_ij is extremely misaligned with the radial direction */
     G_ij_norm = hydro_vec3_norm(G_ij);
@@ -1295,16 +1240,15 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
     /* Important: Rosswog 2020 h_i and h_j are without kernel_gamma. Therefore,
      * use xi and xj in the slope limiting procedure. */
 
-    /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_vec =
-        hydro_vector_van_leer_phi(pi->gradients.velocity_tensor,
-                                  pj->gradients.velocity_tensor, dx_ij, xi, xj);
-    const hydro_real_t phi_ji_vec =
-        hydro_vector_van_leer_phi(pj->gradients.velocity_tensor,
-                                  pi->gradients.velocity_tensor, dx_ji, xj, xi);
+    /* Compute global Van Leer limiter (scalar, not component-wise), the
+     * same from both particles' perspectives. The damping is shared by the
+     * velocity and internal energy limiters. */
+    const hydro_real_t van_leer_damping = hydro_van_leer_damping(xi, xj);
+    hydro_real_t phi_vec_sym = hydro_vector_van_leer_phi_sym(
+        pi->gradients.velocity_tensor, pj->gradients.velocity_tensor, dx_ij,
+        van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_vec_sym = fmin(phi_ij_vec, phi_ji_vec);
     phi_vec_sym = fmin(1., phi_vec_sym);
     phi_vec_sym = fmax(0., phi_vec_sym);
 
@@ -1347,13 +1291,10 @@ __attribute__((always_inline)) INLINE static void runner_iact_nonsym_force(
     hydro_real_t uj_reconstructed = 0.;
 
     /* Compute global Van Leer limiter (scalar, not component-wise) */
-    const hydro_real_t phi_ij_scalar = hydro_scalar_van_leer_phi(
-        pi->gradients.u, pj->gradients.u, dx_ij, xi, xj);
-    const hydro_real_t phi_ji_scalar = hydro_scalar_van_leer_phi(
-        pj->gradients.u, pi->gradients.u, dx_ji, xj, xi);
+    hydro_real_t phi_scalar_sym = hydro_scalar_van_leer_phi_sym(
+        pi->gradients.u, pj->gradients.u, dx_ij, van_leer_damping);
 
     /* Make sure no floating point problems */
-    hydro_real_t phi_scalar_sym = fmin(phi_ij_scalar, phi_ji_scalar);
     phi_scalar_sym = fmin(1., phi_scalar_sym);
     phi_scalar_sym = fmax(0., phi_scalar_sym);
 

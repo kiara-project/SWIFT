@@ -60,6 +60,11 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        KIARA_DUST_N_BINS);
   io_write_attribute(h_grp, "KIARA dust grain-size bin radii [micron]", DOUBLE,
                      cooling->dust_grain_sizes, KIARA_DUST_N_BINS);
+  io_write_attribute_s(
+      h_grp, "KIARA dust grain-size bin representation",
+      "Each bin holds grains of a single radius (the bin radius, a pivot), "
+      "not a range; grains of other radii are split between the two "
+      "neighbouring pivots conserving mass and number");
   io_write_attribute_s(h_grp, "KIARA dust initial source",
                        cooling->dust_initial_source ? "AGB" : "SNII");
   io_write_attribute_i(h_grp, "KIARA dust coagulation",
@@ -70,6 +75,16 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_grain_density);
   io_write_attribute_d(h_grp, "KIARA dust collision velocity cap",
                        cooling->dust_collision_velocity_cap);
+  io_write_attribute_i(h_grp, "KIARA dust collision phases",
+                       cooling->dust_collision_phases);
+  io_write_attribute_i(h_grp, "KIARA dust grain velocity model",
+                       cooling->dust_grain_velocity_model);
+  io_write_attribute_d(h_grp, "KIARA dust grain velocity Mach number cold",
+                       cooling->dust_grain_velocity_mach_cold);
+  io_write_attribute_d(h_grp, "KIARA dust grain velocity Mach number warm",
+                       cooling->dust_grain_velocity_mach_warm);
+  io_write_attribute_i(h_grp, "KIARA dust shock destruction model",
+                       cooling->dust_shock_destruction_model);
 #endif
 }
 #endif
@@ -238,6 +253,24 @@ INLINE static void convert_part_e_density(const struct engine *e,
 }
 
 /**
+ * @brief Snapshot converter: co-moving density of the subgrid ISM cold phase
+ * (stored physical in the particle), for the usual a^-3 convention.
+ *
+ * @param e The #engine.
+ * @param p The #part.
+ * @param xp The #xpart.
+ * @param ret (return) The co-moving subgrid density (internal units).
+ */
+INLINE static void convert_part_subgrid_density(const struct engine *e,
+                                                const struct part *p,
+                                                const struct xpart *xp,
+                                                float *ret) {
+
+  const double a = e->cosmology->a;
+  *ret = (float)(p->cooling_data.subgrid_dens * a * a * a);
+}
+
+/**
  * @brief Snapshot converter: temperature of a gas particle.
  *
  * In the subgrid ISM this uses the warm-phase mean molecular weight.
@@ -354,10 +387,11 @@ __attribute__((always_inline)) INLINE static int cooling_write_particles(
                                    "of the subgrid ISM gas particles.");
   num++;
 
-  list[num] = io_make_physical_output_field(
-      "SubgridDensities", FLOAT, 1, UNIT_CONV_DENSITY, -3.f, parts,
-      cooling_data.subgrid_dens, /*can convert to comoving=*/1,
-      "Mass densities in physical units of the subgrid ISM gas particles.");
+  list[num] = io_make_output_field_convert_part(
+      "SubgridDensities", FLOAT, 1, UNIT_CONV_DENSITY, -3.f, parts, xparts,
+      convert_part_subgrid_density,
+      "Co-moving mass densities of the cold phase of the subgrid ISM gas "
+      "particles.");
   num++;
 
   list[num] = io_make_output_field(
@@ -383,14 +417,14 @@ __attribute__((always_inline)) INLINE static int cooling_write_particles(
       "DustCarbonaceousBinMasses", FLOAT, KIARA_DUST_N_BINS, UNIT_CONV_MASS,
       0.f, parts, xparts, convert_part_carbonaceous_dust_bin_masses,
       "Carbonaceous dust mass in each grain-size bin; the bin radii are in "
-      "the CoolingScheme metadata.");
+      "the SubgridScheme metadata.");
   num++;
 
   list[num] = io_make_output_field_convert_part(
       "DustSilicateBinMasses", FLOAT, KIARA_DUST_N_BINS, UNIT_CONV_MASS, 0.f,
       parts, xparts, convert_part_silicate_dust_bin_masses,
       "Silicate dust mass in each grain-size bin; the bin radii are in the "
-      "CoolingScheme metadata.");
+      "SubgridScheme metadata.");
   num++;
 #endif
 
@@ -561,6 +595,30 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
     error("KIARACooling:dust_grain_density must be positive");
   cooling->dust_collision_velocity_cap = parser_get_opt_param_double(
       parameter_file, "KIARACooling:dust_collision_velocity_cap", 1.);
+  cooling->dust_collision_phases = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_collision_phases", 0);
+  if (cooling->dust_collision_phases != 0 &&
+      cooling->dust_collision_phases != 1)
+    error("KIARACooling:dust_collision_phases must be 0 or 1");
+  cooling->dust_grain_velocity_model = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_grain_velocity_model", 0);
+  if (cooling->dust_grain_velocity_model != 0 &&
+      cooling->dust_grain_velocity_model != 1)
+    error("KIARACooling:dust_grain_velocity_model must be 0 or 1");
+  cooling->dust_grain_velocity_mach_cold = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_grain_velocity_mach_cold", 1.);
+  cooling->dust_grain_velocity_mach_warm = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_grain_velocity_mach_warm", 3.);
+  if (!(cooling->dust_grain_velocity_mach_cold > 0.) ||
+      !(cooling->dust_grain_velocity_mach_warm > 0.) ||
+      !isfinite(cooling->dust_grain_velocity_mach_cold) ||
+      !isfinite(cooling->dust_grain_velocity_mach_warm))
+    error("KIARACooling:dust_grain_velocity_mach_cold/warm must be positive");
+  cooling->dust_shock_destruction_model = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_shock_destruction_model", 0);
+  if (cooling->dust_shock_destruction_model != 0 &&
+      cooling->dust_shock_destruction_model != 1)
+    error("KIARACooling:dust_shock_destruction_model must be 0 or 1");
 #endif
 
   cooling->H2_isrf_dissociation = parser_get_opt_param_int(

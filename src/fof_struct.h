@@ -58,6 +58,10 @@ struct fof_galaxy_data {
   /*! Distance from the host galaxy's centre of mass (comoving), at the last
    * galaxy FoF call */
   float centre_distance;
+
+  /*! FoF mass of the host halo, at the last halo FoF call (0 if not in a
+   * halo) */
+  float halo_mass;
 };
 
 #endif

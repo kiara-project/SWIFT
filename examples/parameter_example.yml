@@ -34,8 +34,8 @@ Cosmology:
 
 # Parameters for the hydrodynamics scheme
 SPH:
-  resolution_eta:                      1.2348   # Target smoothing length in units of the mean inter-particle separation (1.2348 == 48Ngbs with the cubic spline kernel).
-  CFL_condition:                       0.1      # Courant-Friedrich-Levy condition for time integration.
+  resolution_eta:                      1.2348   # Target smoothing length in units of the mean inter-particle separation (1.2348 == 48Ngbs with the cubic spline kernel). (Fuse-SPH: 1.5 with the quintic spline kernel, --with-kernel=quintic-spline, is the recommended combination.)
+  CFL_condition:                       0.1      # Courant-Friedrich-Levy condition for time integration. (Fuse-SPH: 0.2 is stable on the whole scheme-comparison suite and 25 per cent cheaper; 0.3 is not.)
   use_mass_weighted_num_ngb:           0        # (Optional) Are we using the mass-weighted definition of the number of neighbours?
   h_tolerance:                         1e-4     # (Optional) Relative accuracy of the Netwon-Raphson scheme for the smoothing lengths.
   h_max:                               10.      # (Optional) Maximal allowed smoothing length in internal units. Defaults to FLT_MAX if unspecified.
@@ -50,14 +50,17 @@ SPH:
   minimal_temperature:                 0        # (Optional) Minimal temperature (in internal units) allowed for the gas particles. Value is ignored if set to 0.
   H_mass_fraction:                     0.755    # (Optional) Hydrogen mass fraction used for initial conversion from temp to internal energy. Default value is derived from the physical constants.
   H_ionization_temperature:            1e4      # (Optional) Temperature of the transition from neutral to ionized Hydrogen for primoridal gas.
-  viscosity_alpha:                     0.8      # (Optional) Override for the initial value of the artificial viscosity. In schemes that have a fixed AV, this remains as alpha throughout the run.
-  viscosity_alpha_max:                 2.0      # (Optional) Maximal value for the artificial viscosity in schemes that allow alpha to vary.
-  viscosity_alpha_min:                 0.1      # (Optional) Minimal value for the artificial viscosity in schemes that allow alpha to vary.
-  viscosity_length:                    0.1      # (Optional) Decay length for the artificial viscosity in schemes that allow alpha to vary.
-  diffusion_alpha:                     0.0      # (Optional) Override the initial value for the thermal diffusion coefficient in schemes with thermal diffusion.
-  diffusion_beta:                      0.01     # (Optional) Override the decay/rise rate tuning parameter for the thermal diffusion.
-  diffusion_alpha_max:                 1.0      # (Optional) Override the maximal thermal diffusion coefficient that is allowed for a given particle.
-  diffusion_alpha_min:                 0.0      # (Optional) Override the minimal thermal diffusion coefficient that is allowed for a given particle.
+  viscosity_alpha:                     0.8      # (Optional) Override for the initial value of the artificial viscosity. In schemes that have a fixed AV, this remains as alpha throughout the run. (Fuse-SPH: ignored; the per-particle coefficient starts at viscosity_alpha_min and its maximum is fixed at compile time, 1.0.)
+  viscosity_alpha_max:                 2.0      # (Optional) Maximal value for the artificial viscosity in schemes that allow alpha to vary. (Fuse-SPH: ignored; the maximum is fixed at compile time, 1.0.)
+  viscosity_alpha_min:                 0.1      # (Optional) Minimal value for the artificial viscosity in schemes that allow alpha to vary. (Fuse-SPH: floor of the per-particle Cullen & Dehnen coefficient, the viscosity of smooth flow; default 0.5.)
+  viscosity_length:                    0.1      # (Optional) Decay length for the artificial viscosity in schemes that allow alpha to vary. (Fuse-SPH: default 0.05, the decay time is H / (2 viscosity_length c_s).)
+  diffusion_alpha:                     0.0      # (Optional) Override the initial value for the thermal diffusion coefficient in schemes with thermal diffusion. (Fuse-SPH: fixed at compile time, 0.05 with a pressure-residual term of coefficient 1; ignored.)
+  diffusion_beta:                      0.01     # (Optional) Override the decay/rise rate tuning parameter for the thermal diffusion. (Fuse-SPH: growth rate of the per-particle conduction coefficient, default 1.)
+  diffusion_alpha_max:                 1.0      # (Optional) Override the maximal thermal diffusion coefficient that is allowed for a given particle. (Fuse-SPH: ignored; the per-particle coefficient is capped at 1.)
+  diffusion_alpha_min:                 0.0      # (Optional) Override the minimal thermal diffusion coefficient that is allowed for a given particle. (Fuse-SPH: floor of the per-particle conduction coefficient; 1 (default) is the paper's full conduction wherever the gas is not viscous, 0 is SPHENIX's coefficient switched on by the Laplacian source only.)
+  limiter_eta_crit:                    -1.      # (Optional) Fuse-SPH: pair separation in units of h below which the slope limiter switches the reconstruction off (eq. 21-23). Negative (default): the mean inter-particle separation 1/resolution_eta, as in the paper.
+  viscosity_limiter_floor:             0.       # (Optional) Fuse-SPH: floor of the viscosity limiter above, xi = max(xi, floor); keeps that fraction of the viscosity in pure shear.
+  gradient_max_condition_number:       60.      # (Optional) Fuse-SPH: maximal condition number of the inverse C-matrix; more degenerate directions (planar/filamentary neighbourhoods) are regularised.
   diffusion_coefficient:               0.03     # (Optional) Thermal diffusion coefficient in the Gasoline-2 scheme (default: 0.03).
 
 # Parameters of the stars
@@ -135,6 +138,26 @@ FOF:
   output_list:       ./output_list_fof.txt     # (Optional) File containing the output times (see documentation in "Parameter File" section)
   linking_types:   [0, 1, 0, 0, 0, 0, 0]       # Use DM as the primary FOF linking type
   attaching_types: [1, 0, 0, 0, 1, 1, 0]       # Use gas, stars and black holes as FOF attachable types
+  # (Optional) periodic_calls: run the FoF periodically (scale_factor_first/time_first, delta_time) even without
+  # black hole seeding, e.g. for the host-halo masses carried by the particles in WITH_FOF_GALAXIES builds.
+  periodic_calls:                  0           # (Optional) Defaults to seed_black_holes_enabled (always 1 when seeding).
+
+# Parameters for the FoF galaxy finder (only in builds with WITH_FOF_GALAXIES, e.g. KIARA). It runs in addition to the FOF halo finder above,
+# takes the same parameters as the FOF section (with its own basename, which must differ from FOF:basename, and its own
+# scale_factor_first/time_first/delta_time), and gives the particles their host-galaxy properties. Requires Snapshots:invoke_fof: 1.
+FOFGalaxies:
+  basename:                        fof_output  # Filename for the galaxy catalogues.
+  scale_factor_first:              0.05        # Scale-factor of the first galaxy FoF call.
+  delta_time:                      1.01        # Scale-factor ratio between consecutive galaxy FoF calls.
+  min_group_size:                  8           # The minimum no. of particles required for a galaxy.
+  linking_length_ratio:            0.02        # Linking length in units of the main inter-particle separation.
+  seed_black_holes_enabled:        1           # Seed black holes in galaxies (the mass threshold is then on the galaxy stellar mass).
+  black_hole_seed_halo_mass_Msun:  32 mgas     # Minimal galaxy stellar mass in which to seed a black hole: in solar masses, or '<x> mgas' = x times the mean initial gas particle mass (also accepted by FOF:black_hole_seed_halo_mass_Msun).
+  cold_gas_temperature_threshold:  1.0e5       # (Optional) Galaxy (ISM) gas is colder than this (K).
+  cold_gas_n_H_threshold_cgs:      0.13        # (Optional) Galaxy (ISM) gas is denser than this (H/cm^3).
+  galaxy_min_sf_particles:         10          # (Optional) Minimal number of star-forming particles for a galaxy SFR radius.
+  linking_types:   [1, 0, 0, 0, 1, 1, 0]       # Link gas, stars and black holes
+  attaching_types: [0, 0, 0, 0, 0, 0, 0]       # Nothing to attach
 
 # Parameters for the task scheduling
 Scheduler:

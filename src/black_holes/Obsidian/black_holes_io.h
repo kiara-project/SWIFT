@@ -384,6 +384,14 @@ INLINE static void black_holes_write_particles(const struct bpart *bparts,
   num++;
 
   list[num] = io_make_output_field(
+      "NumberOfKernelFallbackRepositionAttempts", INT, 1, UNIT_CONV_NO_UNITS,
+      0.f, bparts, number_of_kernel_fallback_attempts,
+      "Of the reposition attempts, the number with no eligible gas within the "
+      "repositioning distance, which used the lowest-potential eligible gas in "
+      "the rest of the kernel instead (reposition_kernel_fallback).");
+  num++;
+
+  list[num] = io_make_output_field(
       "NumberOfTimeSteps", INT, 1, UNIT_CONV_NO_UNITS, 0.f, bparts,
       number_of_time_steps,
       "Total number of time steps at which the black holes were active.");

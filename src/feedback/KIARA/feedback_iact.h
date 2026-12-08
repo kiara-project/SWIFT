@@ -230,8 +230,10 @@ runner_iact_nonsym_feedback_prep1(const float r2, const float dx[3],
   /* No (eligible) mass surrounding the star, no kick */
   if (si->feedback_data.wind_wt_sum <= 0.f) return;
 
-  /* If pj is being kicked by another star particle, don't kick again */
-  if (pj->feedback_data.kick_id > -1) return;
+  /* A particle selected by more than one star is kicked by the one with
+   * the largest ID (below), so the outcome does not depend on the order in
+   * which the stars are processed. All selections are complete before
+   * prep2 (hydro.prep1_ghost), so the losing star does not count it. */
 
   /* If pj is already a wind particle, don't kick again (that would reset
    * its decoupling timer and stream) */
@@ -279,12 +281,13 @@ runner_iact_nonsym_feedback_prep1(const float r2, const float dx[3],
   /* Probability to swallow this particle */
   const float prob = mass_to_launch * wj / wt_sum;
 
-  /* Draw a random number (Note mixing both IDs), up to max probability */
-  const float rand = random_unit_interval(si->id + pj->id, ti_current,
-                                          random_number_stellar_feedback_1);
+  /* Draw a random number (both IDs, mixed non-linearly so that different
+   * star-gas pairs do not share a number), up to max probability */
+  const float rand = random_unit_interval_two_IDs(
+      si->id, pj->id, ti_current, random_number_stellar_feedback_1);
 
-  /* We kick! */
-  if (rand < prob) {
+  /* We kick! (unless a star with a larger ID also selected it) */
+  if (rand < prob && si->id > pj->feedback_data.kick_id) {
     pj->feedback_data.kick_id = si->id;
   }
 
@@ -395,15 +398,13 @@ __attribute__((always_inline)) INLINE static void feedback_kick_gas_around_star(
           "= (%g, %g, %g); vw=%g. Randomizing direction.",
           cosmo->z, si->id, pj->id, dir[0], dir[1], dir[2],
           fabs(wind_velocity * cosmo->a_inv));
-      dir[0] = 2. * random_unit_interval(pj->id, ti_current,
-                                         random_number_stellar_feedback_1) -
-               1.;
-      dir[1] = 2. * random_unit_interval(pj->id, ti_current,
-                                         random_number_stellar_feedback_2) -
-               1.;
-      dir[2] = 2. * random_unit_interval(pj->id, ti_current,
-                                         random_number_stellar_feedback_3) -
-               1.;
+      /* Indexed draws: the plain (pj->id, stellar_feedback_2/3) numbers
+       * are used for the hot-wind decision below */
+      for (int k = 0; k < 3; k++)
+        dir[k] = 2. * random_unit_interval_part_ID_and_index(
+                          pj->id, k + 1, ti_current,
+                          random_number_stellar_feedback_1) -
+                 1.;
       norm = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     }
 
@@ -522,6 +523,15 @@ __attribute__((always_inline)) INLINE static void feedback_kick_gas_around_star(
 
     pj->feedback_data.number_of_times_decoupled += 1;
     xpj->feedback_data.bh_launch_type = 0;
+
+    /* Record the launch for the optional wind recoupling log */
+    if (fb_props->wind_recouple_log_fraction > 0.f) {
+      xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
+      xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
+      xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
+      xpj->feedback_data.bh_launch_time = cosmo->time;
+      xpj->feedback_data.bh_launch_type = 3;
+    }
 
     /* Kicked and handled */
     pj->feedback_data.kick_id = -1;

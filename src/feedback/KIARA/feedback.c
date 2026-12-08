@@ -19,6 +19,7 @@
  ******************************************************************************/
 
 /* This file's header */
+#include "parser_mass.h"
 #include "feedback.h"
 
 #include "chemistry/KIARA/dust_parameters.h"
@@ -1124,9 +1125,12 @@ void feedback_prepare_interpolation_tables(
     }
   }
 
-  /* Multiply all metal yields by a constant factor if desired */
+  /* Multiply all metal yields by a constant factor if desired: the elements
+   * from Li on (rows 6-35) and the total metal yield (row 3), which is the sum
+   * of the elements from C on and sets the total metallicity */
   for (i = 0; i < NMSN - 2; i++) {
     for (j = 0; j < NZSN; j++) {
+      snii[3][j][i] *= fb_props->metal_yield_multiplier;
       for (k = 6; k < 36; k++)
         snii[k][j][i] *= fb_props->metal_yield_multiplier;
     }
@@ -1871,9 +1875,25 @@ void feedback_props_init(struct feedback_props *fp,
   fp->metal_dependent_vwind = parser_get_opt_param_int(
       params, "KIARAFeedback:metal_dependent_vwind", 0);
 
-  fp->minimum_galaxy_stellar_mass = parser_get_param_double(
-      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
-  fp->minimum_galaxy_stellar_mass *= fp->solar_mass_to_mass;
+  /* Msun or a multiple of the gas particle mass ("<x> mgas") */
+  fp->minimum_galaxy_stellar_mass = parser_get_param_mass(
+      params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun",
+      fp->solar_mass_to_mass);
+
+  /* Floor for the wind speed only (the mass loading keeps the floor above);
+   * same as minimum_galaxy_stellar_mass_Msun unless given */
+  if (parser_does_param_exist(
+          params, "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun")) {
+    fp->minimum_galaxy_stellar_mass_vwind = parser_get_param_mass(
+        params, "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun",
+        fp->solar_mass_to_mass);
+    if (fp->minimum_galaxy_stellar_mass_vwind == 0.f)
+      error(
+          "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun must be > 0 "
+          "(stars outside galaxies would get no wind speed).");
+  } else {
+    fp->minimum_galaxy_stellar_mass_vwind = fp->minimum_galaxy_stellar_mass;
+  }
 
   fp->kick_direction_flag = parser_get_opt_param_double(
       params, "KIARAFeedback:kick_direction_flag", 1);
@@ -1914,6 +1934,11 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:recouple_escape_kernels", 0.);
   if (fp->recouple_escape_kernels < 0.f)
     error("KIARAFeedback:recouple_escape_kernels must be >= 0 (0 = off)");
+  fp->recouple_escape_nH_cgs = parser_get_opt_param_double(
+      params, "KIARAFeedback:recouple_escape_nH_cgs",
+      fp->recouple_ism_density_nH_cgs);
+  if (fp->recouple_escape_nH_cgs < 0.f)
+    error("KIARAFeedback:recouple_escape_nH_cgs must be >= 0 (0 = anywhere)");
   fp->recouple_escape_length = parser_get_opt_param_int(
       params, "KIARAFeedback:recouple_escape_length", 0);
   if (fp->recouple_escape_length != 0 && fp->recouple_escape_length != 1)
@@ -1931,6 +1956,11 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:bh_recouple_log", 0);
   if (engine_rank == 0 && fp->bh_recouple_log)
     message("Logging BH_RECOUPLE lines for BH-launched (jet/wind) particles");
+  fp->wind_recouple_log_fraction = parser_get_opt_param_float(
+      params, "KIARAFeedback:wind_recouple_log_fraction", 0.f);
+  if (engine_rank == 0 && fp->wind_recouple_log_fraction > 0.f)
+    message("Logging WIND_RECOUPLE lines for a fraction %g of the winds",
+            fp->wind_recouple_log_fraction);
   if (engine_rank == 0)
     message("Jets recouple below nH=%g cm^-3 or below Mach %g",
             fp->jet_recouple_nH_cgs, fp->jet_recouple_mach);
@@ -2116,6 +2146,27 @@ void feedback_clean(struct feedback_props *fp) {}
  * @param feedback the struct
  * @param stream the file stream
  */
+/**
+ * @brief Convert the mass parameters given as multiples of the gas particle
+ * mass ("<x> mgas") to internal units, once the initial conditions are read.
+ *
+ * @param fp The #feedback_props.
+ * @param m_gas The mean initial gas particle mass (internal units).
+ */
+void feedback_props_resolve_gas_mass(struct feedback_props *fp,
+                                     const double m_gas) {
+  parser_mass_resolve(&fp->minimum_galaxy_stellar_mass, m_gas,
+                      "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
+  parser_mass_resolve(&fp->minimum_galaxy_stellar_mass_vwind, m_gas,
+                      "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun");
+  if (engine_rank == 0)
+    message(
+        "Feedback M* floor: %g Msun for the mass loading, %g Msun for the "
+        "wind speed",
+        fp->minimum_galaxy_stellar_mass * fp->mass_to_solar_mass,
+        fp->minimum_galaxy_stellar_mass_vwind * fp->mass_to_solar_mass);
+}
+
 void feedback_struct_dump(const struct feedback_props *feedback, FILE *stream) {
   /* To make sure everything is restored correctly, we zero all the pointers to
      tables. If they are not restored correctly, we would crash after restart on
