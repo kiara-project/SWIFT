@@ -1125,9 +1125,12 @@ void feedback_prepare_interpolation_tables(
     }
   }
 
-  /* Multiply all metal yields by a constant factor if desired */
+  /* Multiply all metal yields by a constant factor if desired: the elements
+   * from Li on (rows 6-35) and the total metal yield (row 3), which is the sum
+   * of the elements from C on and sets the total metallicity */
   for (i = 0; i < NMSN - 2; i++) {
     for (j = 0; j < NZSN; j++) {
+      snii[3][j][i] *= fb_props->metal_yield_multiplier;
       for (k = 6; k < 36; k++)
         snii[k][j][i] *= fb_props->metal_yield_multiplier;
     }
