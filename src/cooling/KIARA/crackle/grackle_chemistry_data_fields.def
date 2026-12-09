@@ -221,6 +221,7 @@ ENTRY(use_dust_evol, INT, 0) // Flag to activate model
 ENTRY(dust_destruction_eff, DOUBLE, 3.0e-1)
 ENTRY(dust_shock_destruction_model, INT, 0) // size bins: 0 = same mass fraction of every grain, 1 = Hirashita & Aoyama (2019) eps(a)
 ENTRY(dust_aromatisation_time_Myr, DOUBLE, 0.) // size bins: UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked
+ENTRY(dust_aromatic_balance_G0, DOUBLE, 0.) // size bins: G* of the ISM reversion of aromatic carbon; f -> G0/(G0+G*); 0 = none
 ENTRY(sne_coeff, DOUBLE, 1.0)
 ENTRY(sne_shockspeed, DOUBLE, 1.0e2)
 ENTRY(dust_grainsize, DOUBLE, 1.0e-1)

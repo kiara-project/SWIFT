@@ -193,6 +193,10 @@ struct cooling_function_data {
   int dust_coagulation;
   int dust_shattering;
 
+  /*! Coagulation sticking: 1 = Hirashita & Yan (2009) threshold, 0 = grains
+   * stick below the 2 km/s shattering threshold (Hirashita & Aoyama 2019) */
+  int dust_coagulation_sticking;
+
   /*! Material density of the grains, for the collisions (g/cm^3) */
   double dust_grain_density;
 
@@ -223,6 +227,10 @@ struct cooling_function_data {
   /*! UV aromatisation time of carbonaceous dust at G0 = 1 (Myr); 0 = no
    * tracking (all carbon dust aromatic) */
   double dust_aromatisation_time_Myr;
+
+  /*! G* of the reversion of aromatic carbon in the ISM, at the rate G* / tau,
+   * so that the aromatic share relaxes to G0 / (G0 + G*); 0 = no reversion */
+  double dust_aromatic_balance_G0;
 #endif
 
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:

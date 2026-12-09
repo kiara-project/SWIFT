@@ -361,6 +361,11 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
       "velocity dispersion)",
       cooling->dust_coagulation, cooling->dust_shattering,
       cooling->dust_grain_density, cooling->dust_collision_velocity_cap);
+  if (cooling->dust_coagulation)
+    message("Dust coagulation: %s",
+            cooling->dust_coagulation_sticking
+                ? "Hirashita & Yan (2009) sticking threshold"
+                : "grains slower than the 2 km/s shattering threshold stick");
   message("Dust grain collisions in %s, grain velocities from %s",
           cooling->dust_collision_phases == 1
               ? "the cold and warm phases of the subgrid ISM"
@@ -376,8 +381,11 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
               ? "size-dependent, Hirashita & Aoyama (2019, Eq. 10)"
               : "the same mass fraction of every grain");
   if (cooling->dust_aromatisation_time_Myr > 0.)
-    message("Carbon dust aromatisation by UV: %g Myr at G0 = 1",
-            cooling->dust_aromatisation_time_Myr);
+    message(
+        "Carbon dust aromatisation by UV: %g Myr at G0 = 1; ISM reversion at "
+        "G* = %g (equilibrium share G0 / (G0 + G*))",
+        cooling->dust_aromatisation_time_Myr,
+        cooling->dust_aromatic_balance_G0);
   else
     message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
 #endif
@@ -2340,7 +2348,8 @@ static void cooling_dust_collisions_in_phase(
     const enum kiara_dust_material material = (enum kiara_dust_material)m;
     if (cooling->dust_coagulation)
       kiara_dust_coagulation_operator_init(
-          &op, grid, cooling->dust_grain_density, material, velocity);
+          &op, grid, cooling->dust_grain_density, material, velocity,
+          cooling->dust_coagulation_sticking);
     else
       memset(&op, 0, sizeof(op));
     if (cooling->dust_shattering) {
@@ -3563,9 +3572,11 @@ void cooling_set_crackle_dust_parameters(
         cooling->dust_shock_destruction_model;
     chemistry->dust_aromatisation_time_Myr =
         cooling->dust_aromatisation_time_Myr;
+    chemistry->dust_aromatic_balance_G0 = cooling->dust_aromatic_balance_G0;
 #else
     chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
+    chemistry->dust_aromatic_balance_G0 = 0.;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;

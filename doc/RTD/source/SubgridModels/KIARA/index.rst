@@ -110,6 +110,15 @@ particle's radiation field in Habing units and :math:`\tau` the parameter
 the carbon dust in diffusion and wind mixing. With 0 (the default) it is not
 tracked and all carbon dust counts as aromatic.
 
+Because the aromatisation time is short compared with the lifetime of the
+carbon dust, :math:`f` alone saturates near 1 at all metallicities.
+``KIARACooling:dust_aromatic_balance_G0`` (:math:`G_*`, default 0) adds a
+reversion of aromatic carbon in the subgrid ISM at the rate :math:`G_*/\tau`
+(e.g. hydrogenation and aliphatic mantles in the dense ISM, Jones et al.
+2013), so that :math:`f` relaxes on the time :math:`\tau/(G_0 + G_*)` to
+:math:`G_0/(G_0 + G_*)`, and so follows the radiation field, which rises with
+metallicity.
+
 The mass destroyed in each material is taken from its elements in proportion
 to their dust masses, and after crackle's per-element limits each material's
 bins are rescaled to its dust mass, so that the bins always agree with the
@@ -192,7 +201,12 @@ grains deep in the cascade, whose stopping time is short, much smaller than
 the Kolmogorov form, by 10 to 100 times in the ISM.
 
 ``KIARACooling:dust_coagulation`` and ``KIARACooling:dust_shattering`` (both 1
-by default) switch the two processes.
+by default) switch the two processes. Coagulating grains stick below the
+Hirashita & Yan (2009) threshold (``KIARACooling:dust_coagulation_sticking``
+1, the default), which in the cold phase is far below the grain velocities, of
+0.03 to 0.3 km/s, so that little coagulation happens. With 0 they stick
+whenever they are slower than the 2 km/s shattering threshold, as Hirashita &
+Aoyama (2019) assume for dense clouds.
 
 Transport
 ---------

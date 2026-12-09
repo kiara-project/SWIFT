@@ -190,6 +190,7 @@ KIARACooling:
   dust_grain_size_max_micron:   1.0                     # largest radius (micron); log-spaced in between
   dust_initial_source:          SNII                    # size spectrum of dust without a size history (SNII or AGB)
   dust_coagulation:             1                       # grain-grain coagulation between the size bins
+  dust_coagulation_sticking:    1                       # 1: Hirashita & Yan (2009) sticking threshold; 0: stick below the 2 km/s shattering threshold
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)
@@ -199,6 +200,7 @@ KIARACooling:
   dust_grain_velocity_mach_warm: 1.0                    # Hirashita & Aoyama Mach number in warm ISM gas
   dust_shock_destruction_model: 1                       # SN shock destruction of the size bins: 0 same fraction of every grain, 1 Hirashita & Aoyama eps(a)
   dust_aromatisation_time_Myr:  0                       # UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked (all carbon aromatic)
+  dust_aromatic_balance_G0:     0                       # G* of the ISM reversion of aromatic carbon, f -> G0/(G0+G*); 0 = none
   dust_oxygen_stoichiometric_cap: 1                      # 1: limit dust O to oxides of the dust Mg, Si, Ca, Fe
   H2_isrf_dissociation:         1                      # 1: G0-driven LW H2 photodissociation, self- and dust-shielded
   H2_shield_mean_density:       1                      # 1: H2 shielding column at the mean (not cold-cloud) density

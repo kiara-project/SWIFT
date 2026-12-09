@@ -129,17 +129,24 @@ static void check_sn_shrink_ha19(const double *radius) {
  * it unchanged, and UV converts the rest exponentially */
 static void check_aromatic_update(void) {
   /* doubling the carbon with new carbon halves the share */
-  assert(approx(kiara_dust_aromatic_update(.6, 1., 2., 0.), .3, 1.e-14));
+  assert(approx(kiara_dust_aromatic_update(.6, 1., 2., 0., 0.), .3, 1.e-14));
   /* destroying half of the carbon leaves the share as it was */
-  assert(approx(kiara_dust_aromatic_update(.6, .5, .5, 0.), .6, 1.e-14));
+  assert(approx(kiara_dust_aromatic_update(.6, .5, .5, 0., 0.), .6, 1.e-14));
   /* an exposure of ln 2 halves the non-aromatic share */
-  assert(approx(kiara_dust_aromatic_update(.2, 1., 1., log(2.)), .6, 1.e-14));
+  assert(approx(kiara_dust_aromatic_update(.2, 1., 1., log(2.), 0.), .6, 1.e-14));
   /* new carbon and UV together: dilution, then aromatisation */
-  assert(approx(kiara_dust_aromatic_update(1., 1., 4., log(2.)), .625, 1.e-14));
+  assert(approx(kiara_dust_aromatic_update(1., 1., 4., log(2.), 0.), .625, 1.e-14));
   /* no carbon, or a share out of range */
-  assert(kiara_dust_aromatic_update(.4, 0., 0., 1.) == .4);
-  assert(kiara_dust_aromatic_update(1.5, 1., 1., 0.) == 1.);
-  assert(kiara_dust_aromatic_update(-.5, 1., 1., 0.) == 0.);
+  assert(kiara_dust_aromatic_update(.4, 0., 0., 1., 0.) == .4);
+  assert(kiara_dust_aromatic_update(1.5, 1., 1., 0., 0.) == 1.);
+  assert(kiara_dust_aromatic_update(-.5, 1., 1., 0., 0.) == 0.);
+  /* with reversion, f relaxes to G0 / (G0 + G*): equilibrium 0.25 for G0 = 1,
+   * G* = 3, reached from either side, and halfway there after ln 2 / 4 */
+  assert(approx(kiara_dust_aromatic_update(1., 1., 1., 100., 300.), .25, 1.e-12));
+  assert(approx(kiara_dust_aromatic_update(0., 1., 1., 100., 300.), .25, 1.e-12));
+  assert(approx(kiara_dust_aromatic_update(1., 1., 1., log(2.) / 4., 3. * log(2.) / 4.), .625, 1.e-14));
+  /* no UV: reversion alone, f -> 0 */
+  assert(approx(kiara_dust_aromatic_update(.8, 1., 1., 0., log(2.)), .4, 1.e-14));
 }
 
 /* Li et al. (2021), Eq. 15, and Hirashita & Yan (2009), Eq. 8, evaluated
@@ -243,7 +250,7 @@ static void check_collisions(const double *radius) {
                                             (const double(*)[3])velocity);
       else
         kiara_dust_coagulation_operator_init(&op, &grid, 2.4, material,
-                                             (const double(*)[3])velocity);
+                                             (const double(*)[3])velocity, 1);
       check_products(&grid, &op);
 
       /* Equal-mass bins: lots of small grains to coagulate or large ones to
@@ -296,7 +303,7 @@ static void check_collisions(const double *radius) {
   memset(velocity, 0, sizeof(velocity));
   velocity[j][1] = .5;
   kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
-                                       (const double(*)[3])velocity);
+                                       (const double(*)[3])velocity, 1);
   double f[N] = {0}, dfdt[N];
   f[i] = .2;
   f[j] = .5;
@@ -307,6 +314,21 @@ static void check_collisions(const double *radius) {
       rho_dust * K * (f[i] / grid.mass[i]) * (f[j] / grid.mass[j]);
   assert(approx(dfdt[i], -events * grid.mass[i], 1.e-12));
   assert(fabs(row_sum(dfdt)) <= 1.e-12 * events * grid.mass[j]);
+
+  /* At 1 km/s the pair is far above the sticking threshold: no coagulation
+   * with it, coagulation at the same rate law without it; none at 3 km/s,
+   * where the grains shatter instead */
+  velocity[j][1] = 1.e5;
+  kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
+                                       (const double(*)[3])velocity, 1);
+  assert(op.kernel[i][j] == 0.);
+  kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
+                                       (const double(*)[3])velocity, 0);
+  assert(approx(op.kernel[i][j], K / .5 * 1.e5, 1.e-12));
+  velocity[j][1] = 3.e5;
+  kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
+                                       (const double(*)[3])velocity, 0);
+  assert(op.kernel[i][j] == 0.);
 }
 
 int main(void) {

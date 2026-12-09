@@ -47,6 +47,9 @@ static inline double kiara_dust_coagulation_threshold(
  * Li, grains within one bin share a velocity, so same-bin collisions have zero
  * rate. No RMS-speed substitution or density/temperature switch overrides the
  * sticking threshold. Below threshold, the sticking probability is unity.
+ * Without the sticking threshold, grains stick whenever they are slower than
+ * the 2 km/s shattering threshold, as Hirashita & Aoyama (2019) assume for
+ * coagulation in dense clouds.
  * Representative-radius cross-sections and conservative interpolation of the
  * product mass adapt Li's equations 16, 18 and 21 to the configured mass
  * pivots.
@@ -55,7 +58,7 @@ static inline void kiara_dust_coagulation_operator_init(
     struct kiara_dust_collision_operator *op,
     const struct kiara_dust_collision_grid *grid, const double grain_density,
     const enum kiara_dust_material material,
-    const double velocity[KIARA_DUST_N_BINS][3]) {
+    const double velocity[KIARA_DUST_N_BINS][3], const int sticking_threshold) {
 
   const double pi = 3.14159265358979323846;
   for (int i = 0; i < KIARA_DUST_N_BINS; ++i) {
@@ -69,8 +72,12 @@ static inline void kiara_dust_coagulation_operator_init(
         speed_squared += dv * dv;
       }
       const double speed = sqrt(speed_squared);
-      const double threshold = kiara_dust_coagulation_threshold(
-          grid->radius[i], grid->radius[j], grain_density, material);
+      const double threshold =
+          sticking_threshold
+              ? kiara_dust_coagulation_threshold(grid->radius[i],
+                                                 grid->radius[j],
+                                                 grain_density, material)
+              : 2.e5; /* the shattering threshold, cm/s */
       if (speed == 0. || speed >= threshold) continue;
       const double radius_sum = grid->radius[i] + grid->radius[j];
       op->kernel[i][j] = pi * radius_sum * radius_sum * speed;

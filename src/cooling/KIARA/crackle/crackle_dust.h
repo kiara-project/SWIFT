@@ -193,8 +193,11 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	if (chemistry->dust_aromatisation_time_Myr > 0.) {
 	    const double tau_arom = chemistry->dust_aromatisation_time_Myr * 1.e6 * sec_per_year / units->time_units;
 	    const int carbon = kiara_dust_carbonaceous;
+	    /* isrf_habing < 0 flags gas outside the subgrid ISM: no UV processing or reversion there */
+	    const double in_ism = (gp->isrf_habing >= 0.) ? 1. : 0.;
 	    gp->dust_aromatic_fraction = kiara_dust_aromatic_update(gp->dust_aromatic_fraction, m_mat[carbon] - dm_dest[carbon],
-	                                                            m_new[carbon], fmax(gp->isrf_habing, 0.) * dtit / tau_arom);
+	                                                            m_new[carbon], fmax(gp->isrf_habing, 0.) * dtit / tau_arom,
+	                                                            in_ism * chemistry->dust_aromatic_balance_G0 * dtit / tau_arom);
 	}
 	for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++) {
 	    double left = 0.;

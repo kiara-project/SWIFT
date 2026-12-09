@@ -71,6 +71,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_coagulation);
   io_write_attribute_i(h_grp, "KIARA dust shattering",
                        cooling->dust_shattering);
+  io_write_attribute_i(h_grp, "KIARA dust coagulation sticking threshold",
+                       cooling->dust_coagulation_sticking);
   io_write_attribute_d(h_grp, "KIARA dust grain density [g/cm^3]",
                        cooling->dust_grain_density);
   io_write_attribute_d(h_grp, "KIARA dust collision velocity cap",
@@ -87,6 +89,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_shock_destruction_model);
   io_write_attribute_d(h_grp, "KIARA dust aromatisation time at G0=1 [Myr]",
                        cooling->dust_aromatisation_time_Myr);
+  io_write_attribute_d(h_grp, "KIARA dust aromatic balance G0",
+                       cooling->dust_aromatic_balance_G0);
 #endif
 }
 #endif
@@ -595,6 +599,11 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   /* Grain-grain collisions between the size bins */
   cooling->dust_coagulation = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_coagulation", 1);
+  cooling->dust_coagulation_sticking = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_coagulation_sticking", 1);
+  if (cooling->dust_coagulation_sticking != 0 &&
+      cooling->dust_coagulation_sticking != 1)
+    error("KIARACooling:dust_coagulation_sticking must be 0 or 1");
   cooling->dust_shattering = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_shattering", 1);
   cooling->dust_grain_density = parser_get_opt_param_double(
@@ -633,6 +642,11 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   if (!(cooling->dust_aromatisation_time_Myr >= 0.) ||
       !isfinite(cooling->dust_aromatisation_time_Myr))
     error("KIARACooling:dust_aromatisation_time_Myr must be >= 0");
+  cooling->dust_aromatic_balance_G0 = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_aromatic_balance_G0", 0.);
+  if (!(cooling->dust_aromatic_balance_G0 >= 0.) ||
+      !isfinite(cooling->dust_aromatic_balance_G0))
+    error("KIARACooling:dust_aromatic_balance_G0 must be >= 0");
 #endif
 
   cooling->H2_isrf_dissociation = parser_get_opt_param_int(
