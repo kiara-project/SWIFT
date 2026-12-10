@@ -91,6 +91,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_aromatisation_time_Myr);
   io_write_attribute_d(h_grp, "KIARA dust aromatic balance G0",
                        cooling->dust_aromatic_balance_G0);
+  io_write_attribute_d(h_grp, "KIARA dust aromatic metallicity threshold [Zsun]",
+                       cooling->dust_aromatic_Z_threshold);
 #endif
 }
 #endif
@@ -647,6 +649,11 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   if (!(cooling->dust_aromatic_balance_G0 >= 0.) ||
       !isfinite(cooling->dust_aromatic_balance_G0))
     error("KIARACooling:dust_aromatic_balance_G0 must be >= 0");
+  cooling->dust_aromatic_Z_threshold = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_aromatic_Z_threshold", 0.);
+  if (!(cooling->dust_aromatic_Z_threshold >= 0.) ||
+      !isfinite(cooling->dust_aromatic_Z_threshold))
+    error("KIARACooling:dust_aromatic_Z_threshold must be >= 0");
 #endif
 
   cooling->H2_isrf_dissociation = parser_get_opt_param_int(

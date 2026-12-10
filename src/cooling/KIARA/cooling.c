@@ -386,7 +386,13 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
         "G* = %g (equilibrium share G0 / (G0 + G*))",
         cooling->dust_aromatisation_time_Myr,
         cooling->dust_aromatic_balance_G0);
-  else
+  if (cooling->dust_aromatisation_time_Myr > 0. &&
+      cooling->dust_aromatic_Z_threshold > 0.)
+    message(
+        "Aromatic share suppressed below Z_c = %g Zsun: equilibrium share "
+        "S(Z) G0 / (G0 + G*), S = 1 / (1 + (Z_c / Z)^4)",
+        cooling->dust_aromatic_Z_threshold);
+  if (!(cooling->dust_aromatisation_time_Myr > 0.))
     message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
 #endif
   message("Thermal time = %g", cooling->thermal_time);
@@ -3573,10 +3579,12 @@ void cooling_set_crackle_dust_parameters(
     chemistry->dust_aromatisation_time_Myr =
         cooling->dust_aromatisation_time_Myr;
     chemistry->dust_aromatic_balance_G0 = cooling->dust_aromatic_balance_G0;
+    chemistry->dust_aromatic_Z_threshold = cooling->dust_aromatic_Z_threshold;
 #else
     chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
     chemistry->dust_aromatic_balance_G0 = 0.;
+    chemistry->dust_aromatic_Z_threshold = 0.;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;

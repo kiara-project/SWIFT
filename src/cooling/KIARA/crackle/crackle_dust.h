@@ -195,9 +195,22 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	    const int carbon = kiara_dust_carbonaceous;
 	    /* isrf_habing < 0 flags gas outside the subgrid ISM: no UV processing or reversion there */
 	    const double in_ism = (gp->isrf_habing >= 0.) ? 1. : 0.;
-	    gp->dust_aromatic_fraction = kiara_dust_aromatic_update(gp->dust_aromatic_fraction, m_mat[carbon] - dm_dest[carbon],
-	                                                            m_new[carbon], fmax(gp->isrf_habing, 0.) * dtit / tau_arom,
-	                                                            in_ism * chemistry->dust_aromatic_balance_G0 * dtit / tau_arom);
+	    const double uv = fmax(gp->isrf_habing, 0.);
+	    /* Below the metallicity Z_c, the fraction 1 - S(Z) of the UV processing reverts aromatic carbon instead
+	     * (the PAH deficit of metal-poor galaxies, Draine et al. 2007; Remy-Ruyer et al. 2015): the relaxation
+	     * time is unchanged and f relaxes to S(Z) G0 / (G0 + G*), with S = 1 / (1 + (Z_c / Z)^4). Z counts gas
+	     * and dust metals. */
+	    double aromatic_share_limit = 1.;
+	    if (chemistry->dust_aromatic_Z_threshold > 0.) {
+		const double metallicity = (gp->metal_density + gp->dust_density) /
+		                           (gp->density * chemistry->SolarMetalFractionByMass);
+		const double ratio = chemistry->dust_aromatic_Z_threshold / fmax(metallicity, tiny);
+		aromatic_share_limit = 1. / (1. + ratio * ratio * ratio * ratio);
+	    }
+	    gp->dust_aromatic_fraction = kiara_dust_aromatic_update(
+	        gp->dust_aromatic_fraction, m_mat[carbon] - dm_dest[carbon], m_new[carbon],
+	        aromatic_share_limit * uv * dtit / tau_arom,
+	        in_ism * (chemistry->dust_aromatic_balance_G0 + (1. - aromatic_share_limit) * uv) * dtit / tau_arom);
 	}
 	for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++) {
 	    double left = 0.;

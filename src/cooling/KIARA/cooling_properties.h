@@ -231,6 +231,10 @@ struct cooling_function_data {
   /*! G* of the reversion of aromatic carbon in the ISM, at the rate G* / tau,
    * so that the aromatic share relaxes to G0 / (G0 + G*); 0 = no reversion */
   double dust_aromatic_balance_G0;
+
+  /*! Metallicity (solar units) below which the aromatic share is suppressed,
+   * f -> S(Z) G0 / (G0 + G*) with S = 1 / (1 + (Z_c / Z)^4); 0 = none */
+  double dust_aromatic_Z_threshold;
 #endif
 
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:

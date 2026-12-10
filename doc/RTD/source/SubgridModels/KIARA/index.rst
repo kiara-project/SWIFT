@@ -119,6 +119,14 @@ reversion of aromatic carbon in the subgrid ISM at the rate :math:`G_*/\tau`
 :math:`G_0/(G_0 + G_*)`, and so follows the radiation field, which rises with
 metallicity.
 
+``KIARACooling:dust_aromatic_Z_threshold`` (:math:`Z_c` in solar units,
+default 0 for none) suppresses the aromatic share in metal-poor gas, as in the
+PAH deficit of metal-poor galaxies (Draine et al. 2007; Rémy-Ruyer et al.
+2015): a fraction :math:`1 - S(Z)` of the UV processing reverts aromatic
+carbon instead of forming it, with :math:`S = 1/(1 + (Z_c/Z)^4)` and
+:math:`Z` the gas and dust metallicity. The relaxation time is unchanged and
+:math:`f` relaxes to :math:`S(Z)\,G_0/(G_0 + G_*)`.
+
 The mass destroyed in each material is taken from its elements in proportion
 to their dust masses, and after crackle's per-element limits each material's
 bins are rescaled to its dust mass, so that the bins always agree with the
