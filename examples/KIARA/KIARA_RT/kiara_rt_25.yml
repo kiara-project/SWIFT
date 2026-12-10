@@ -247,10 +247,6 @@ KIARAFeedback:
   use_SNII_energy_from_chem5:           0               # Use SNII energy directly from star particle to gas
   use_SNIa_energy_from_chem5:           1000            # Use SNIa energy directly from star particle to gas. If >10, use SNIa energy only if age < use_SNIa_energy_from_chem5 in Myr
   dust_boost_factor:                    1.
-  dust_SNII_carbon_efficiency:          0.15            # condensation efficiency of carbon in SNII ejecta (x dust_boost_factor)
-  dust_SNII_silicate_efficiency:        0.15            # same, silicate elements (Mg, Si, S, Ca, Fe with their O)
-  dust_AGB_carbon_efficiency:           0.2             # C-rich (C/O > 1) AGB ejecta: fraction of the excess carbon C - 0.75 O
-  dust_AGB_silicate_efficiency:         0.2             # O-rich AGB ejecta: silicate elements
   stellar_enrichment_frequency:         0.0             # Factor in units of current stellar age above which to recompute stellar evol
   metal_yield_multiplier:               1.5            # Factor to multiply all chem5 metal yields
   FIRE_velocity_normalization:          3.0             # Normalization from Muratov

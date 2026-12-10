@@ -150,10 +150,7 @@ double feedback_get_lum_from_star_particle(
  * stars older than 100 Myr with C/O > 1 by number, C condenses into
  * graphite with the AGB C-rich efficiency; otherwise the SNII (age < 100
  * Myr) or AGB O-rich efficiencies are used for each element, with O locked
- * in silicates and oxides of Mg, Si, S, Ca and Fe. The efficiencies are set
- * by KIARAFeedback:dust_{SNII,AGB}_{carbon,silicate}_efficiency. The ejecta
- * include the unprocessed mass with the star's own metals, so the C/O test
- * is on the composition of the envelope. The dust formed in each
+ * in silicates and oxides of Mg, Si, S, Ca and Fe. The dust formed in each
  * element is capped at max_dust_fraction of that element's ejected mass and
  * removed from the ejected gas-phase metals.
  *
@@ -1771,29 +1768,13 @@ void feedback_props_init(struct feedback_props *fp,
   const float dust_boost_factor = parser_get_opt_param_float(
       params, "KIARAFeedback:dust_boost_factor", 1.f);
 
-  /* Condensation efficiencies of each channel and material (defaults: Simba,
-   * Li+2019). The carbon efficiency of C-rich AGB stars applies to the excess
-   * carbon C - 0.75 O; the others to each element's ejected mass. */
-  const double SNII_carbon = parser_get_opt_param_double(
-      params, "KIARAFeedback:dust_SNII_carbon_efficiency", 0.15);
-  const double SNII_silicate = parser_get_opt_param_double(
-      params, "KIARAFeedback:dust_SNII_silicate_efficiency", 0.15);
-  const double AGB_carbon = parser_get_opt_param_double(
-      params, "KIARAFeedback:dust_AGB_carbon_efficiency", 0.2);
-  const double AGB_silicate = parser_get_opt_param_double(
-      params, "KIARAFeedback:dust_AGB_silicate_efficiency", 0.2);
-  if (SNII_carbon < 0. || SNII_silicate < 0. || AGB_carbon < 0. ||
-      AGB_silicate < 0.)
-    error("KIARAFeedback: dust condensation efficiencies must be >= 0");
-
   for (int d = 0; d < dust_element_count; d++) {
     fp->delta_AGBCOG1[d] = 0.0;
-    fp->delta_AGBCOL1[d] = AGB_silicate;
-    fp->delta_SNII[d] = SNII_silicate * dust_boost_factor;
+    fp->delta_AGBCOL1[d] = 0.2;
+    fp->delta_SNII[d] = 0.15 * dust_boost_factor;
   }
-  fp->delta_AGBCOG1[dust_element_C] = AGB_carbon;
+  fp->delta_AGBCOG1[dust_element_C] = 0.2;
   fp->delta_AGBCOL1[dust_element_C] = 0.0;
-  fp->delta_SNII[dust_element_C] = SNII_carbon * dust_boost_factor;
 #endif
 
   /* chem5 operation modes ------------------------------------------------- */
