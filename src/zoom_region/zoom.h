@@ -50,6 +50,11 @@ struct engine;
 struct io_props;
 struct partition;
 struct scheduler;
+struct part;
+struct xpart;
+struct spart;
+struct bpart;
+struct sink;
 
 /* Define a constant for the background task depth. */
 #define zoom_bkg_subdepth_diff_grav_default 4
@@ -89,11 +94,24 @@ void zoom_engine_make_self_gravity_tasks(struct space *s, struct engine *e);
 void zoom_cell_set_void_super_mapper(void *map_data, int num_elements,
                                      void *extra_data);
 
+/* Mesh pair checks during unskipping. */
+void zoom_cell_check_grav_mesh_pairs(struct cell *c, struct engine *e);
+
 /* Void cell gravity task creation. */
 void zoom_engine_make_hierarchical_void_tasks(struct engine *e);
 
 /* Update the void cell gravity timesteps. */
 void zoom_void_timestep_collect(struct engine *e);
+
+/* Wanderer (baryons leaving the zoom region) checks during the drift. */
+int zoom_check_part_wanderer(const struct engine *e, struct cell *c,
+                             struct part *p, struct xpart *xp);
+int zoom_check_spart_wanderer(const struct engine *e, struct cell *c,
+                              struct spart *sp);
+int zoom_check_bpart_wanderer(const struct engine *e, struct cell *c,
+                              struct bpart *bp);
+int zoom_check_sink_wanderer(const struct engine *e, struct cell *c,
+                             struct sink *sink);
 
 /* Scheduler reporting machinery */
 void zoom_scheduler_report_task_times(const struct scheduler *s,

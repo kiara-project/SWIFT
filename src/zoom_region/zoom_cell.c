@@ -23,6 +23,7 @@
 
 /* Standard includes */
 #include <float.h>
+#include <math.h>
 #include <stdlib.h>
 
 /* MPI headers */
@@ -31,11 +32,17 @@
 #endif
 
 /* Local includes */
+#include "active.h"
 #include "cell.h"
 #include "engine.h"
 #include "multipole.h"
+#include "multipole_accept.h"
 #include "space.h"
 #include "zoom.h"
+
+#ifdef WITH_CSDS
+#include "csds.h"
+#endif
 
 /**
  * @brief Find which background cells contain the zoom region.
@@ -738,4 +745,610 @@ void zoom_cell_set_void_super_mapper(void *map_data, int num_elements,
     /* If we aren't doing gravity we have nothing to do. */
     zoom_cell_set_void_super(zoom_c);
   }
+}
+
+/**
+ * @brief Recursively check mesh interactions for zoom pair interactions.
+ *
+ * This function mirrors the logic in
+ * zoom_scheduler_splittask_gravity_void_pair, recursing through the void cell
+ * hierarchy and then using the normal pair recursive function once we reach
+ * non-void cells.
+ *
+ * @param ci The current #cell from the hierarchy being processed.
+ * @param cj The current #cell being paired with.
+ * @param e The #engine.
+ * @return 1 if a rebuild is needed, 0 otherwise.
+ */
+static int zoom_cell_check_grav_mesh_pairs_pair_recursive(struct cell *ci,
+                                                          struct cell *cj,
+                                                          struct engine *e) {
+
+#ifdef SWIFT_DEBUG_CHECKS
+  if (!e->s->with_zoom_region) {
+    error(
+        "This function should only be called when running a zoom simulation.");
+  }
+#endif
+
+  /* If neither cell is a void cell, use the normal pair recursive function */
+  if (ci->subtype != cell_subtype_void && cj->subtype != cell_subtype_void) {
+    return cell_check_grav_mesh_pairs_recursive(ci, cj, e);
+  }
+
+  struct space *s = e->s;
+
+  /* Loop over progeny pairs, mirroring
+   * zoom_scheduler_splittask_gravity_void_pair */
+  for (int i = 0; i < 8; i++) {
+    struct cell *cpi = ci->progeny[i];
+
+    /* Skip NULL progeny */
+    if (cpi == NULL) continue;
+
+    /* Skip void progeny that do not contain any zoom cells. This mirrors
+     * zoom_scheduler_splittask_gravity_void_pair(). */
+    if (cpi->subtype == cell_subtype_void && !cpi->contains_zoom_cells)
+      continue;
+
+    /* Skip empty progeny */
+    if (cell_is_empty_mpole(cpi)) continue;
+
+    for (int j = 0; j < 8; j++) {
+      struct cell *cpj = cj->progeny[j];
+
+      /* Skip NULL progeny */
+      if (cpj == NULL) continue;
+
+      /* Skip void progeny that do not contain any zoom cells. This mirrors
+       * zoom_scheduler_splittask_gravity_void_pair(). */
+      if (cpj->subtype == cell_subtype_void && !cpj->contains_zoom_cells)
+        continue;
+
+      /* Skip leaf neighbours interacting with non-useful void cells. */
+      if (!ci->split && cpj->subtype == cell_subtype_void) continue;
+
+      /* Skip empty progeny */
+      if (cell_is_empty_mpole(cpj)) continue;
+
+      /* Skip entirely foreign pairs. */
+      if (cpi->nodeID != engine_rank && cpj->nodeID != engine_rank) continue;
+
+      /* Zoom <-> zoom pairs are checked by the zoom cells themselves. */
+      if (cpi->type == cell_type_zoom && cpj->type == cell_type_zoom) continue;
+
+      /* Can we use the mesh for this pair? */
+      if (cell_can_use_mesh(e, cpi, cpj)) {
+
+        /* Atomically drift the multipole in ci if needs be. */
+        lock_lock(&cpi->grav.mlock);
+        if (cpi->grav.ti_old_multipole < e->ti_current)
+          cell_drift_multipole(cpi, e);
+        if (lock_unlock(&cpi->grav.mlock) != 0)
+          error("Impossible to unlock m-pole");
+
+        /* Atomically drift the multipole in cj if needs be. */
+        lock_lock(&cpj->grav.mlock);
+        if (cpj->grav.ti_old_multipole < e->ti_current)
+          cell_drift_multipole(cpj, e);
+        if (lock_unlock(&cpj->grav.mlock) != 0)
+          error("Impossible to unlock m-pole");
+
+        /* Check if we can no longer use the mesh */
+        if (cell_cant_use_mesh_anymore(e, cpi, cpj)) {
+          atomic_inc(&e->forcerebuild);
+          return 1;
+        }
+        /* Mesh still valid, continue */
+        continue;
+      }
+
+      /* Can we use M-M for this pair? */
+      if (cell_can_use_pair_mm(cpi, cpj, e, s, /*use_rebuild_data=*/1,
+                               /*is_tree_walk=*/1,
+                               /*periodic boundaries*/ s->periodic,
+                               /*use_mesh*/ s->periodic)) {
+        /* M-M task handles this, skip */
+        continue;
+      }
+
+      /* Recurse to find more mesh interactions */
+      if (zoom_cell_check_grav_mesh_pairs_pair_recursive(cpi, cpj, e)) {
+        return 1;
+      }
+    }
+  }
+
+  return 0;
+}
+
+/**
+ * @brief Recursively check mesh interactions for zoom self interactions.
+ *
+ * This function mirrors the logic in
+ * zoom_scheduler_splittask_gravity_void_self, recursing through the void cell
+ * hierarchy and then using the normal self recursive function once we reach
+ * non-void cells.
+ *
+ * @param ci The current #cell from the hierarchy being processed.
+ * @param e The #engine.
+ * @return 1 if a rebuild is needed, 0 otherwise.
+ */
+static int zoom_cell_check_grav_mesh_pairs_self_recursive(struct cell *ci,
+                                                          struct engine *e) {
+
+#ifdef SWIFT_DEBUG_CHECKS
+  if (!e->s->with_zoom_region) {
+    error(
+        "This function should only be called when running a zoom simulation.");
+  }
+#endif
+
+  /* If not a void cell, use the normal self recursive function */
+  if (ci->subtype != cell_subtype_void) {
+    return cell_check_grav_mesh_pairs_recursive(ci, NULL, e);
+  }
+
+  /* Loop over progeny for self interactions */
+  for (int k = 0; k < 8; k++) {
+    if (ci->progeny[k] == NULL) continue;
+
+    struct cell *cp = ci->progeny[k];
+
+    /* Skip void progeny that do not contain any zoom cells. */
+    if (cp->subtype == cell_subtype_void && !cp->contains_zoom_cells) continue;
+
+    /* Skip empty progeny */
+    if (cell_is_empty_mpole(cp)) continue;
+
+    /* Zoom cells check their own self interactions. */
+    if (cp->type == cell_type_zoom) continue;
+
+    if (zoom_cell_check_grav_mesh_pairs_self_recursive(cp, e)) {
+      return 1;
+    }
+  }
+
+  /* Now handle pair interactions between progeny */
+  for (int j = 0; j < 8; j++) {
+    if (ci->progeny[j] == NULL) continue;
+
+    /* Skip void progeny that do not contain any zoom cells. */
+    if (ci->progeny[j]->subtype == cell_subtype_void &&
+        !ci->progeny[j]->contains_zoom_cells)
+      continue;
+
+    /* Skip empty non-void progeny. */
+    if (ci->progeny[j]->subtype != cell_subtype_void &&
+        ci->progeny[j]->grav.count == 0)
+      continue;
+
+    struct cell *cpj = ci->progeny[j];
+
+    for (int k = j + 1; k < 8; k++) {
+      if (ci->progeny[k] == NULL) continue;
+
+      /* Skip void progeny that do not contain any zoom cells. */
+      if (ci->progeny[k]->subtype == cell_subtype_void &&
+          !ci->progeny[k]->contains_zoom_cells)
+        continue;
+
+      /* Skip empty progeny */
+      if (cell_is_empty_mpole(ci->progeny[k])) continue;
+
+      struct cell *cpk = ci->progeny[k];
+
+      /* Zoom <-> zoom pairs are checked by the zoom cells themselves. */
+      if (cpj->type == cell_type_zoom && cpk->type == cell_type_zoom) continue;
+
+      /* Can we use the mesh for this pair? */
+      if (cell_can_use_mesh(e, cpj, cpk)) {
+
+        /* Atomically drift the multipole in cj if needs be. */
+        lock_lock(&cpj->grav.mlock);
+        if (cpj->grav.ti_old_multipole < e->ti_current)
+          cell_drift_multipole(cpj, e);
+        if (lock_unlock(&cpj->grav.mlock) != 0)
+          error("Impossible to unlock m-pole");
+
+        /* Atomically drift the multipole in cj if needs be. */
+        lock_lock(&cpk->grav.mlock);
+        if (cpk->grav.ti_old_multipole < e->ti_current)
+          cell_drift_multipole(cpk, e);
+        if (lock_unlock(&cpk->grav.mlock) != 0)
+          error("Impossible to unlock m-pole");
+
+        /* Check if we can no longer use the mesh */
+        if (cell_cant_use_mesh_anymore(e, cpj, cpk)) {
+          atomic_inc(&e->forcerebuild);
+          return 1;
+        }
+        /* Mesh still valid, continue */
+        continue;
+      }
+
+      /* Otherwise recurse as a pair interaction */
+      if (zoom_cell_check_grav_mesh_pairs_pair_recursive(cpj, cpk, e)) {
+        return 1;
+      }
+    }
+  }
+
+  return 0;
+}
+
+/**
+ * @brief Check all gravity pairs that would use mesh gravity in zoom
+ * simulations.
+ *
+ * This function mirrors the zoom task creation and splitting logic to check
+ * if any mesh gravity interactions can no longer use the mesh due to particle
+ * motion. This version handles void cells and the zoom cell hierarchy.
+ *
+ * @param c The top-level #cell (void or background cell).
+ * @param e The #engine.
+ */
+void zoom_cell_check_grav_mesh_pairs(struct cell *c, struct engine *e) {
+
+#ifdef SWIFT_DEBUG_CHECKS
+  if (!e->s->with_zoom_region) {
+    error(
+        "This function should only be called when running a zoom simulation.");
+  }
+#endif
+
+  struct space *s = e->s;
+  struct cell *bkg_cells = s->zoom_props->bkg_cells_top;
+
+  /* Skip cells without gravity particles */
+  if (cell_is_empty_mpole(c)) return;
+
+  /* Skip void cells that do not contain any zoom cells. */
+  if (c->subtype == cell_subtype_void && !c->contains_zoom_cells) return;
+
+  /* Early exit if not using mesh */
+  if (!s->periodic) {
+    return;
+  }
+
+  /* Early exit if forcerebuild already set */
+  if (e->forcerebuild) {
+    return;
+  }
+
+  /* Zoom cells check their own self and zoom <-> zoom pairs on the zoom grid
+   * (the void cells stop at the zoom cells). */
+  if (c->type == cell_type_zoom) {
+    const struct zoom_region_properties *zoom_props = s->zoom_props;
+
+    /* Same search range as engine_gravity_get_P2P_search_delta() but in zoom
+     * cells, clamped so that each zoom cell is visited once. */
+    const float distance = min(
+        gravity_M2L_min_accept_distance(
+            e->gravity_properties, sqrtf(3) * zoom_props->width[0],
+            s->max_softening, s->min_a_grav, s->max_mpole_power, s->periodic),
+        (float)e->mesh->r_cut_max);
+    const int delta =
+        max((int)(sqrt(3) * distance / zoom_props->width[0]) + 1, 2);
+    const int zcdim = zoom_props->cdim[0];
+    const int delta_m = delta >= zcdim / 2 ? zcdim / 2 : delta;
+    const int delta_p = delta >= zcdim / 2 ? (zcdim - 1) / 2 : delta;
+
+    cell_check_grav_mesh_pairs_grid(c, e, zoom_props->zoom_cells_top,
+                                    zoom_props->cdim, delta_m, delta_p);
+    return;
+  }
+
+  /* Check self-interaction. If it returns true (forcerebuild set), we don't
+   * need to check any pairs. */
+  if (zoom_cell_check_grav_mesh_pairs_self_recursive(c, e)) {
+    message("Self interaction triggers a rebuild due to mesh pair failure.");
+    return;
+  }
+
+  const int cdim[3] = {s->cdim[0], s->cdim[1], s->cdim[2]};
+
+  /* Check the same range used to create the gravity pair tasks. */
+#ifdef SWIFT_DEBUG_CHECKS
+  if (s->grav_P2P_search_delta_m == 0)
+    error("Gravity pair search range has not been set");
+#endif
+  const int delta_m = s->grav_P2P_search_delta_m;
+  const int delta_p = s->grav_P2P_search_delta_p;
+
+  /* Get this cell's position in the background grid. */
+  const int cid = c - bkg_cells;
+  const int i = cid / (cdim[1] * cdim[2]);
+  const int j = (cid / cdim[2]) % cdim[1];
+  const int k = cid % cdim[2];
+
+  /* Loop over background cells that could have had a gravity pair task. */
+  for (int ii = i - delta_m; ii <= i + delta_p; ii++) {
+    for (int jj = j - delta_m; jj <= j + delta_p; jj++) {
+      for (int kk = k - delta_m; kk <= k + delta_p; kk++) {
+
+        /* Apply periodic boundary conditions. */
+        const int iii = (ii + cdim[0]) % cdim[0];
+        const int jjj = (jj + cdim[1]) % cdim[1];
+        const int kkk = (kk + cdim[2]) % cdim[2];
+
+        struct cell *cj = &bkg_cells[cell_getid(cdim, iii, jjj, kkk)];
+
+        /* Avoid self contributions (already handled above). */
+        if (c == cj) continue;
+
+        /* Skip pairs that would not have been created on this rank. */
+        if (c->nodeID != engine_rank && cj->nodeID != engine_rank) continue;
+
+        /* Skip void cells that do not contain any zoom cells. */
+        if (cj->subtype == cell_subtype_void && !cj->contains_zoom_cells)
+          continue;
+
+        /* Skip empty cells. */
+        if (cell_is_empty_mpole(cj)) continue;
+
+        /* Can we use the mesh for this top-level pair? */
+        if (cell_can_use_mesh(e, c, cj)) {
+
+          /* Atomically drift the multipole in c if needs be. */
+          lock_lock(&c->grav.mlock);
+          if (c->grav.ti_old_multipole < e->ti_current)
+            cell_drift_multipole(c, e);
+          if (lock_unlock(&c->grav.mlock) != 0)
+            error("Impossible to unlock m-pole");
+
+          /* Atomically drift the multipole in cj if needs be. */
+          lock_lock(&cj->grav.mlock);
+          if (cj->grav.ti_old_multipole < e->ti_current)
+            cell_drift_multipole(cj, e);
+          if (lock_unlock(&cj->grav.mlock) != 0)
+            error("Impossible to unlock m-pole");
+
+          /* Check if we can no longer use the mesh. */
+          if (cell_cant_use_mesh_anymore(e, c, cj)) {
+            atomic_inc(&e->forcerebuild);
+            message(
+                "Top-level pair interaction triggers a rebuild due to mesh "
+                "pair failure");
+            return;
+          }
+          continue;
+        }
+
+        /* Can we use M-M for this top-level pair? */
+        if (cell_can_use_pair_mm(c, cj, e, s, /*use_rebuild_data=*/1,
+                                 /*is_tree_walk=*/0,
+                                 /*periodic boundaries*/ s->periodic,
+                                 /*use_mesh*/ s->periodic)) {
+          continue;
+        }
+
+        /* Check mesh interactions introduced by splitting the void task. */
+        if (zoom_cell_check_grav_mesh_pairs_pair_recursive(c, cj, e)) {
+          message(
+              "Pair interaction triggers a rebuild due to mesh pair failure");
+          return;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * @brief Has a particle wandered out of the zoom region?
+ *
+ * @param s The #space.
+ * @param x The position of the particle.
+ *
+ * @return 1 if the particle is outside the zoom region, 0 otherwise.
+ */
+static int zoom_is_wanderer(const struct space *s, const double x[3]) {
+
+  /* Get the zoom region bounds. */
+  const double *lower = s->zoom_props->region_lower_bounds;
+  const double *upper = s->zoom_props->region_upper_bounds;
+
+  /* Outside along any axis? */
+  for (int i = 0; i < 3; i++) {
+    if (x[i] < lower[i] || x[i] > upper[i]) return 1;
+  }
+
+  return 0;
+}
+
+/**
+ * @brief Turn the #gpart left behind by a wanderer into background dark
+ * matter.
+ *
+ * Wanderers are outside the zoom region so they are background particles now.
+ * Crucially this also means they no longer count towards the extent of the
+ * high resolution particles, otherwise a few fast moving escapees would drag
+ * the zoom region out with them every time we regrid.
+ *
+ * Note that once converted to background their softening will be updated at
+ * the next drift to follow the usual background convention, i.e.
+ * Gravity:softening_ratio_background times the mean inter-particle separation
+ * for their mass, (m / rho_mean)^(1/3).
+ *
+ * @param s The #space.
+ * @param gp The #gpart the wanderer has become.
+ * @param type_name The name of the particle type we converted (for the
+ * warning).
+ */
+static void zoom_wanderer_to_background(struct space *s, struct gpart *gp,
+                                        const char *type_name) {
+
+  /* It's background dark matter now. */
+  gp->type = swift_type_dark_matter_background;
+
+  /* Increment the number of wanderers */
+  atomic_inc(&s->zoom_props->nr_wanderers);
+
+  warning(
+      "%s %lld converted to background dark matter after leaving the zoom "
+      "region.",
+      type_name, gp->id_or_neg_offset);
+}
+
+/**
+ * @brief Convert a #part to background dark matter if it has left the zoom
+ * region.
+ *
+ * @param e The #engine.
+ * @param c The #cell the particle is in.
+ * @param p The #part to check.
+ * @param xp The #xpart of the particle.
+ *
+ * @return 1 if the particle was a wanderer (and is now gone), 0 otherwise.
+ */
+int zoom_check_part_wanderer(const struct engine *e, struct cell *c,
+                             struct part *p, struct xpart *xp) {
+
+  /* Still in the zoom region? Then nothing to do. */
+  if (!zoom_is_wanderer(e->s, p->x)) return 0;
+
+  lock_lock(&e->s->lock);
+
+  /* Re-check that the particle has not been removed
+   * by another thread before we do the deed. */
+  if (!part_is_inhibited(p, e)) {
+
+#ifdef WITH_CSDS
+    if (e->policy & engine_policy_csds) {
+      /* Log the particle one last time. */
+      csds_log_part(e->csds, p, xp, e, /* log_all */ 1, csds_flag_delete,
+                    /* data */ 0);
+    }
+#endif
+
+    /* Convert the particle to background dark matter */
+    struct gpart *gp = cell_convert_part_to_gpart(e, c, p, xp);
+    zoom_wanderer_to_background(e->s, gp, "part");
+  }
+
+  if (lock_unlock(&e->s->lock) != 0) error("Failed to unlock the space!");
+
+  return 1;
+}
+
+/**
+ * @brief Convert a #spart to background dark matter if it has left the zoom
+ * region.
+ *
+ * @param e The #engine.
+ * @param c The #cell the particle is in.
+ * @param sp The #spart to check.
+ *
+ * @return 1 if the particle was a wanderer (and is now gone), 0 otherwise.
+ */
+int zoom_check_spart_wanderer(const struct engine *e, struct cell *c,
+                              struct spart *sp) {
+
+  /* Still in the zoom region? Then nothing to do. */
+  if (!zoom_is_wanderer(e->s, sp->x)) return 0;
+
+  lock_lock(&e->s->lock);
+
+  /* Re-check that the particle has not been removed
+   * by another thread before we do the deed. */
+  if (!spart_is_inhibited(sp, e)) {
+
+#ifdef WITH_CSDS
+    if (e->policy & engine_policy_csds) {
+      /* Log the particle one last time. */
+      csds_log_spart(e->csds, sp, e, /* log_all */ 1, csds_flag_delete,
+                     /* data */ 0);
+    }
+#endif
+
+    /* Convert the particle to background dark matter */
+    struct gpart *gp = cell_convert_spart_to_gpart(e, c, sp);
+    zoom_wanderer_to_background(e->s, gp, "spart");
+  }
+
+  if (lock_unlock(&e->s->lock) != 0) error("Failed to unlock the space!");
+
+  return 1;
+}
+
+/**
+ * @brief Convert a #bpart to background dark matter if it has left the zoom
+ * region.
+ *
+ * @param e The #engine.
+ * @param c The #cell the particle is in.
+ * @param bp The #bpart to check.
+ *
+ * @return 1 if the particle was a wanderer (and is now gone), 0 otherwise.
+ */
+int zoom_check_bpart_wanderer(const struct engine *e, struct cell *c,
+                              struct bpart *bp) {
+
+  /* Still in the zoom region? Then nothing to do. */
+  if (!zoom_is_wanderer(e->s, bp->x)) return 0;
+
+  lock_lock(&e->s->lock);
+
+  /* Re-check that the particle has not been removed
+   * by another thread before we do the deed. */
+  if (!bpart_is_inhibited(bp, e)) {
+
+#ifdef WITH_CSDS
+    if (e->policy & engine_policy_csds) {
+      error("Logging of black hole particles is not yet implemented.");
+    }
+#endif
+
+    /* Convert the particle to background dark matter */
+    struct gpart *gp = cell_convert_bpart_to_gpart(e, c, bp);
+    zoom_wanderer_to_background(e->s, gp, "bpart");
+  }
+
+  if (lock_unlock(&e->s->lock) != 0) error("Failed to unlock the space!");
+
+  return 1;
+}
+
+/**
+ * @brief Remove a #sink if it has left the zoom region.
+ *
+ * Unlike the other baryons, sinks are removed entirely rather than converted
+ * to dark matter.
+ *
+ * @param e The #engine.
+ * @param c The #cell the particle is in.
+ * @param sink The #sink to check.
+ *
+ * @return 1 if the particle was a wanderer (and is now gone), 0 otherwise.
+ */
+int zoom_check_sink_wanderer(const struct engine *e, struct cell *c,
+                             struct sink *sink) {
+
+  /* Still in the zoom region? Then nothing to do. */
+  if (!zoom_is_wanderer(e->s, sink->x)) return 0;
+
+  lock_lock(&e->s->lock);
+
+  /* Re-check that the particle has not been removed
+   * by another thread before we do the deed. */
+  if (!sink_is_inhibited(sink, e)) {
+
+#ifdef WITH_CSDS
+    if (e->policy & engine_policy_csds) {
+      error("Logging of sink particles is not yet implemented.");
+    }
+#endif
+
+    /* Remove the particle entirely */
+    cell_remove_sink(e, c, sink);
+
+    /* Increment the number of wanderers */
+    atomic_inc(&e->s->zoom_props->nr_wanderers);
+
+    warning("sink %lld removed after leaving the zoom region.", sink->id);
+  }
+
+  if (lock_unlock(&e->s->lock) != 0) error("Failed to unlock the space!");
+
+  return 1;
 }
