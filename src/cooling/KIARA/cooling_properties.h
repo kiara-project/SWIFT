@@ -259,6 +259,17 @@ struct cooling_function_data {
   double dust_aromatic_Z_threshold;
 #endif
 
+  /*! Where in the subgrid ISM dust grows by accretion: 0 = everywhere, at the
+   * cold-phase density and temperature; 1 = in the cold phase only, for the
+   * cold mass fraction f_c of each step, and only when the cold phase is
+   * colder than the star-formation threshold temperature; 2 = in the
+   * molecular gas only, for the molecular fraction f_c f_H2 of each step */
+  int dust_growth_phase;
+
+  /*! For dust_growth_phase 1: the cold phase is cold below this temperature
+   * (KIARAStarFormation:threshold_temperature_K), internal units */
+  double dust_growth_cold_T;
+
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:
    * only the UVB dissociates H2) */
   int H2_isrf_dissociation;

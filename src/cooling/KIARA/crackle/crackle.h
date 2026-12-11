@@ -141,6 +141,7 @@ typedef struct
   double dust_aromatic_fraction;  // aromatic share of the carbonaceous dust
   const double *dust_grain_sizes;
   double dust_area_factor;
+  double dust_growth_weight;  // fraction of the step the dust can grow by accretion (dust_growth_phase), 1 by default
 #endif
 
 } grackle_part_data;
@@ -168,6 +169,7 @@ static inline void crackle_init_part(grackle_part_data *gp)
 {
 	gp->edot = gp->edot_ext = gp->edot_end = gp->dedot = gp->HIdot = gp->H2Idot = gp->fSShHI = gp->fSShHeI = gp->fSShHeII = gp->rhoH = gp->rhoHe = gp->rhoH2 = gp->mmw = gp->tgas = gp->logtem = gp->delta_HI = gp->delta_HII = gp->delta_HeI = gp->delta_HeII = gp->delta_HeIII = gp->delta_HM = gp->delta_H2I = gp->delta_H2II = gp->delta_e = 0.;
 	gp->tdust = -1.;  // initialize to negative value so it makes an initial guess
+	gp->dust_growth_weight = 1.;
 	gp->verbose = 0;
 	gp->freeze_shielding = 0;
 	gp->fixed_energy = 0;

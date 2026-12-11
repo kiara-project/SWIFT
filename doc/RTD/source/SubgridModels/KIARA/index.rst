@@ -98,6 +98,22 @@ the same rate, which crackle's rates give for 0.1 micron grains:
   grain) moves the dust from large to small grains; the size-dependent loss
   works the other way and needs shattering to balance it.
 
+Crackle grows dust wherever a particle is in the subgrid ISM, at the density
+and temperature of its cold phase. Particles that have just entered the
+subgrid ISM, or cannot cool, have a "cold" phase at the warm-ISM temperature
+and a density near the star-formation threshold; in MW-like galaxies of a
+z = 0 test this warm gas held most of the dust and did about half of the
+growth, with little coagulation to balance the small grains that growth makes.
+Accretion is thought to happen mostly in the cold neutral and molecular gas.
+``KIARACooling:dust_growth_phase`` sets where the dust grows: 0 (default)
+everywhere in the subgrid ISM, as before; 1 only in the cold phase, for the
+cold mass fraction :math:`f_c` of each step, and only when the cold phase is
+colder than ``KIARAStarFormation:threshold_temperature_K``; 2 only in the
+molecular gas, for the fraction :math:`f_c f_{\rm H_2}` of each step, with
+:math:`f_{\rm H_2}` the H\ :sub:`2` share of the hydrogen of the cold
+phase. Both slow the growth in star-forming gas too, so
+``dust_growth_densref`` needs recalibrating.
+
 With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
 tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of
 the 2175 A extinction bump (snapshot field ``DustAromaticFractions``). Carbon

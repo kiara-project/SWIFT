@@ -116,9 +116,10 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 
 	/* Dust growth: metals accreted from gas to dust; only allowed when in ISM. As in evolve_dust(), for grains of
 	 * radius a_eff */
-	if (ism_flag) {
+	/* With dust_growth_phase 1 or 2, only for the fraction of the step the dust spends in the cold (or molecular) gas */
+	if (ism_flag && gp->dust_growth_weight > 0.) {
 	    const double tau_ref = DUST_GROWTH_TAU_GYR * 1.e9 * sec_per_year / units->time_units;
-	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas);
+	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas) / gp->dust_growth_weight;
 	    for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++){
 		const double rhomet = gp->gas_metalDensity[k] + gp->dust_metalDensity[k];
 		const double tau_accr = tau_accr0 * chemistry->SolarAbundances[k] * gp->density / (gp->gas_metalDensity[k]+tiny)
@@ -248,9 +249,9 @@ static inline void evolve_dust(grackle_part_data *gp, chemistry_data *chemistry,
         for (k=0; k<NUM_METAL_SPECIES_GRACKLE; k++) drho[k] = 0.;
 
 	// Dust growth: metals accreted from gas to dust; only allowed when in ISM
-	if (ism_flag) {
+	if (ism_flag && gp->dust_growth_weight > 0.) {
             tau_ref = DUST_GROWTH_TAU_GYR * 1.e9 * sec_per_year / units->time_units;
-            tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas); 
+            tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas) / gp->dust_growth_weight;
             for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++){
 		//gp->dust_metalDensity[k] = fmax(gp->dust_metalDensity[k], tiny);
                 rhomet[k] = gp->gas_metalDensity[k] + gp->dust_metalDensity[k];

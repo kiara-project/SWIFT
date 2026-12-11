@@ -52,6 +52,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
   error("This function should be called only with one of the Grackle cooling.");
 #endif
 
+  io_write_attribute_i(h_grp, "KIARA dust growth phase",
+                       cooling->dust_growth_phase);
 #if KIARA_DUST_N_BINS > 0
   io_write_attribute_i(h_grp, "KIARA dust materials", KIARA_DUST_N_MATERIALS);
   io_write_attribute_s(h_grp, "KIARA dust material order",
@@ -672,6 +674,18 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
       !isfinite(cooling->dust_aromatic_Z_threshold))
     error("KIARACooling:dust_aromatic_Z_threshold must be >= 0");
 #endif
+
+  cooling->dust_growth_phase = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_growth_phase", 0);
+  if (cooling->dust_growth_phase < 0 || cooling->dust_growth_phase > 2)
+    error("KIARACooling:dust_growth_phase must be 0, 1 or 2");
+#if COOLING_GRACKLE_MODE < 2
+  if (cooling->dust_growth_phase == 2)
+    error("KIARACooling:dust_growth_phase 2 needs H2 (COOLING_GRACKLE_MODE >= 2)");
+#endif
+  cooling->dust_growth_cold_T = parser_get_opt_param_double(
+      parameter_file, "KIARAStarFormation:threshold_temperature_K", 1.e3) /
+      units_cgs_conversion_factor(us, UNIT_CONV_TEMPERATURE);
 
   cooling->H2_isrf_dissociation = parser_get_opt_param_int(
       parameter_file, "KIARACooling:H2_isrf_dissociation", 0);
