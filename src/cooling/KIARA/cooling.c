@@ -49,7 +49,9 @@ extern chemistry_data *grackle_data;
 #include "chemistry.h"
 #include "chemistry/KIARA/dust_coagulation.h"
 #include "chemistry/KIARA/dust_evolution.h"
+#include "chemistry/KIARA/dust_lognormal_collisions.h"
 #include "chemistry/KIARA/dust_shattering.h"
+#include "clocks.h"
 #include "cooling_io.h"
 #include "entropy_floor.h"
 #include "error.h"
@@ -367,7 +369,10 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
                 ? "Hirashita & Yan (2009) sticking threshold"
                 : "grains slower than the 2 km/s shattering threshold stick");
   message("Dust grain collisions in %s, grain velocities from %s",
-          cooling->dust_collision_phases == 2
+          cooling->dust_collision_phases == 3
+              ? "the warm phase and, averaged over the star-formation "
+                "lognormal, the cold phase of the subgrid ISM"
+          : cooling->dust_collision_phases == 2
               ? "the cold and warm phases of the subgrid ISM and dense clouds "
                 "at the star-formation critical density"
           : cooling->dust_collision_phases == 1
@@ -2306,6 +2311,80 @@ static inline double cooling_splitmix64_unit(uint64_t *state) {
  * @param rng_state The particle's random stream for this step.
  * @param p The particle, for the error message.
  */
+#if KIARA_DUST_N_BINS > 0
+/**
+ * @brief Grain collisions in the cold phase, averaged over the lognormal
+ * density distribution of the lognormal star formation (Wada & Norman 2007)
+ * and over the relative speeds of the grains, from the table built at
+ * start-up (KIARACooling:dust_collision_phases 3). Each density is in
+ * pressure balance with the cold phase; the mass above the critical density
+ * is at the critical density. No random numbers and no velocity cap.
+ *
+ * @param rho_cgs Mean (volume-weighted) density of the cold phase (g/cm^3).
+ * @param temperature Temperature of the cold phase (K).
+ * @param dust_to_gas Dust-to-gas mass ratio.
+ * @param dt_s Time spent in the cold phase (s).
+ */
+static void cooling_dust_collisions_lognormal(
+    const struct cooling_function_data *restrict cooling,
+    const struct kiara_dust_collision_grid *grid,
+    float rows[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS], const double rho_cgs,
+    const double temperature, const double dust_to_gas, const double dt_s,
+    const struct part *restrict p) {
+
+  const double rho0_cgs = KIARA_DUST_LOGNORMAL_RHO0_CGS;
+  struct kiara_dust_collision_operator op;
+  for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++) {
+    double row[KIARA_DUST_N_BINS], sum = 0.;
+    for (int i = 0; i < KIARA_DUST_N_BINS; i++) {
+      row[i] = rows[m][i];
+      sum += row[i];
+    }
+    if (!(sum > 0.)) continue;
+    kiara_dust_lognormal_table_operator(&cooling->dust_lognormal_table,
+                                        (enum kiara_dust_material)m,
+                                        rho_cgs / rho0_cgs, temperature, &op);
+    if (!kiara_dust_collision_evolve(grid, &op, dust_to_gas * rho_cgs, dt_s,
+                                     row))
+      error(
+          "Dust collisions (lognormal) failed for particle %lld (rho=%g "
+          "g/cm^3, T=%g K, dust/gas=%g, dt=%g s)",
+          p->id, rho_cgs, temperature, dust_to_gas, dt_s);
+    for (int i = 0; i < KIARA_DUST_N_BINS; i++) rows[m][i] = row[i];
+  }
+}
+
+/**
+ * @brief Tabulate the lognormal-averaged collision operators
+ * (KIARACooling:dust_collision_phases 3), at start-up and after a restart.
+ */
+static void cooling_init_dust_lognormal(
+    struct cooling_function_data *cooling) {
+
+  if (cooling->dust_collision_phases != 3) return;
+  /* The densities of the lognormal go down to the one where pressure balance
+   * gives the warm-ISM temperature, a single one on an isothermal EoS */
+  if (cooling->subgrid_warm_ism_EOS != 0.)
+    error(
+        "KIARACooling:dust_collision_phases 3 needs an isothermal warm ISM "
+        "(KIARACooling:subgrid_warm_ism_EOS 0)");
+  struct kiara_dust_collision_grid grid;
+  if (!kiara_dust_collision_grid_init(&grid, cooling->dust_grain_sizes,
+                                      cooling->dust_grain_density))
+    error("Invalid dust grain-size grid or grain density");
+  const ticks tic = getticks();
+  kiara_dust_lognormal_table_build(
+      &cooling->dust_lognormal_table, &grid, cooling->dust_grain_density,
+      cooling->dust_coagulation_sticking,
+      cooling->dust_dense_cloud_density / cooling->dust_lognormal_rho0,
+      KIARA_DUST_LOGNORMAL_RHO0_CGS, cooling->dust_dense_cloud_T_min,
+      cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold);
+  if (engine_rank == 0)
+    message("Tabulated the lognormal-averaged dust collisions in %.3f %s.",
+            clocks_from_ticks(getticks() - tic), clocks_getunit());
+}
+#endif
+
 static void cooling_dust_collisions_in_phase(
     const struct cooling_function_data *restrict cooling,
     const struct kiara_dust_collision_grid *grid,
@@ -2447,6 +2526,9 @@ static void cooling_dust_collisions(
    * temperature (internal units), and the fraction of the step spent there */
   int n_phases = 0;
   double phase_rho[3], phase_u[3], phase_T[3], phase_mach[3], phase_time[3];
+  /* dust_collision_phases 3: the cold phase (phase 0) is averaged over the
+   * lognormal */
+  int cold_lognormal = 0;
   if (p->cooling_data.subgrid_temp > 0.f &&
       p->cooling_data.subgrid_fcold > 1.e-6f) {
     /* The cold clouds of star-forming gas */
@@ -2481,6 +2563,9 @@ static void cooling_dust_collisions(
     const double rho_cold = phase_rho[0];
     const double rho_dense = cooling->dust_dense_cloud_density;
     const double rho_0 = cooling->dust_lognormal_rho0;
+    if (cooling->dust_collision_phases == 3 && rho_cold < rho_dense &&
+        rho_cold > 1.001 * rho_0)
+      cold_lognormal = 1;
     if (cooling->dust_collision_phases == 2 && rho_cold < rho_dense &&
         rho_cold > 1.001 * rho_0) {
       const double sigma = sqrt(2. * log(rho_cold / rho_0));
@@ -2585,6 +2670,14 @@ static void cooling_dust_collisions(
   /* The cold phase first, then the warm one and the dense clouds */
   for (int k = 0; k < n_phases; k++) {
     if (!(phase_time[k] > 0.)) continue;
+#if KIARA_DUST_N_BINS > 0
+    if (k == 0 && cold_lognormal) {
+      cooling_dust_collisions_lognormal(
+          cooling, &grid, rows, rho_cgs[0], T_cgs[0], dust / mass_p,
+          dt_s * phase_time[0], p);
+      continue;
+    }
+#endif
     cooling_dust_collisions_in_phase(cooling, &grid, rows, rho_cgs[k], c_s[k],
                                      n_H[k], T_cgs[k], phase_mach[k],
                                      dust / mass_p, sigma_max,
@@ -3616,11 +3709,21 @@ void cooling_set_crackle_dust_parameters(
         cooling->dust_aromatisation_time_Myr;
     chemistry->dust_aromatic_balance_G0 = cooling->dust_aromatic_balance_G0;
     chemistry->dust_aromatic_Z_threshold = cooling->dust_aromatic_Z_threshold;
+    chemistry->dust_lognormal_growth = cooling->dust_collision_phases == 3;
+    chemistry->dust_lognormal_upper_cgs =
+        cooling->dust_dense_cloud_density * KIARA_DUST_LOGNORMAL_RHO0_CGS /
+        cooling->dust_lognormal_rho0;
+    chemistry->dust_lognormal_T_min = cooling->dust_dense_cloud_T_min;
+    chemistry->dust_lognormal_T_warm = cooling->subgrid_threshold_T;
 #else
     chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
     chemistry->dust_aromatic_balance_G0 = 0.;
     chemistry->dust_aromatic_Z_threshold = 0.;
+    chemistry->dust_lognormal_growth = 0;
+    chemistry->dust_lognormal_upper_cgs = 0.;
+    chemistry->dust_lognormal_T_min = 0.;
+    chemistry->dust_lognormal_T_warm = 0.;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;
@@ -3713,6 +3816,10 @@ void cooling_init_backend(struct swift_params *parameter_file,
 
   /* Set up grackle */
   cooling_init_grackle(cooling);
+
+#if KIARA_DUST_N_BINS > 0
+  cooling_init_dust_lognormal(cooling);
+#endif
 }
 
 /**
@@ -3722,6 +3829,10 @@ void cooling_init_backend(struct swift_params *parameter_file,
  */
 void cooling_clean(struct cooling_function_data *cooling) {
   //_free_chemistry_data(&cooling->chemistry, &grackle_rates);
+#if KIARA_DUST_N_BINS > 0
+  if (cooling->dust_collision_phases == 3)
+    kiara_dust_lognormal_table_free(&cooling->dust_lognormal_table);
+#endif
 }
 
 /**
@@ -3755,4 +3866,9 @@ void cooling_struct_restore(struct cooling_function_data *cooling, FILE *stream,
 
   /* Set up grackle */
   cooling_init_grackle(cooling);
+
+#if KIARA_DUST_N_BINS > 0
+  /* The table's pointers in the restart file are stale: tabulate again */
+  cooling_init_dust_lognormal(cooling);
+#endif
 }

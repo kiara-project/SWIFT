@@ -63,6 +63,7 @@ static inline void apply_dust_changes(grackle_part_data *gp, chemistry_data *che
 
 #if KIARA_DUST_N_BINS > 0
 #include "chemistry/KIARA/dust_evolution.h"
+#include "chemistry/KIARA/dust_lognormal.h"
 
 /* Dust material of a crackle metal slot: carbon (slot 1) forms carbonaceous grains, the other dust elements (O, Mg, Si,
  * S, Ca, Fe) silicates and oxides */
@@ -118,7 +119,16 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	 * radius a_eff */
 	if (ism_flag) {
 	    const double tau_ref = DUST_GROWTH_TAU_GYR * 1.e9 * sec_per_year / units->time_units;
-	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas);
+	    /* In the subgrid ISM with dust_collision_phases 3, the rate averaged over the star-formation lognormal of the
+	     * cold phase (density and temperature here are its mean), each density in pressure balance with it */
+	    const double lognormal_factor =
+	        (chemistry->dust_lognormal_growth && gp->isrf_habing >= 0. && dens_cgs < chemistry->dust_lognormal_upper_cgs)
+	            ? kiara_dust_lognormal_growth_factor(dens_cgs / KIARA_DUST_LOGNORMAL_RHO0_CGS,
+	                                                 chemistry->dust_lognormal_upper_cgs / KIARA_DUST_LOGNORMAL_RHO0_CGS,
+	                                                 gp->tgas, chemistry->dust_lognormal_T_min,
+	                                                 chemistry->dust_lognormal_T_warm)
+	            : 1.;
+	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas) / lognormal_factor;
 	    for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++){
 		const double rhomet = gp->gas_metalDensity[k] + gp->dust_metalDensity[k];
 		const double tau_accr = tau_accr0 * chemistry->SolarAbundances[k] * gp->density / (gp->gas_metalDensity[k]+tiny)

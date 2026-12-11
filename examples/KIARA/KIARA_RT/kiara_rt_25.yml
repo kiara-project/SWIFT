@@ -199,7 +199,7 @@ KIARACooling:
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)
-  dust_collision_phases:        1                       # 1: cold phase for f_c of each step, warm phase for the rest; 2: also WN07 dense clouds at lognormal_critical_density
+  dust_collision_phases:        1                       # 1: cold phase for f_c of each step, warm phase for the rest; 2: + WN07 dense clouds; 3: cold phase averaged over the WN07 lognormal
   dust_grain_velocity_model:    1                       # grain velocities: 0 = Li+21 (Larson), 1 = Hirashita & Aoyama 2019 (Kolmogorov)
   dust_grain_velocity_mach_cold: 1.0                    # Hirashita & Aoyama Mach number in the cold phase
   dust_grain_velocity_mach_warm: 1.0                    # Hirashita & Aoyama Mach number in warm ISM gas

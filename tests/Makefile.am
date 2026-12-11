@@ -44,7 +44,7 @@ TESTS = testGreetings testMaths testReading.sh testKernel testKernelAccuracy \
         testZoomInit.sh testGetZoomIJKFunc.sh testZoomRegrid.sh testSpaceSplit \
         testZoomVoidTree.sh testZoomGravityDown \
         testKIARADustGrid testKIARADustSources testKIARADustEvolution \
-        testKIARADustCooling testSortShiftBound testCompression
+        testKIARADustCooling testKIARADustLognormal testSortShiftBound testCompression
 
 # List of test programs to compile
 check_PROGRAMS = testGreetings testReading testTimeIntegration testKernelLongGrav \
@@ -63,7 +63,7 @@ check_PROGRAMS = testGreetings testReading testTimeIntegration testKernelLongGra
 		 testHydroLinearGradients testFuseConservation testFusePrepareForce \
 		 testZoomInit testGetZoomIJKFunc testZoomRegrid testSpaceSplit testZoomVoidTree \
 		 testZoomGravityDown testKIARADustGrid testKIARADustSources testKIARADustEvolution \
-		 testKIARADustCooling testSortShiftBound testCompression
+		 testKIARADustCooling testKIARADustLognormal testSortShiftBound testCompression
 
 # Rebuild tests when SWIFT is updated.
 $(check_PROGRAMS): ../src/.libs/libswiftsim.a
@@ -231,6 +231,7 @@ testKIARADustGrid_SOURCES = testKIARADustGrid.c
 testKIARADustSources_SOURCES = testKIARADustSources.c
 testKIARADustEvolution_SOURCES = testKIARADustEvolution.c
 testKIARADustCooling_SOURCES = testKIARADustCooling.c
+testKIARADustLognormal_SOURCES = testKIARADustLognormal.c
 
 # Files necessary for distribution
 EXTRA_DIST = testKIARADustGrid.py testReading.sh makeInput.py testActivePair.sh \

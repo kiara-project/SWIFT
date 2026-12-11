@@ -26,6 +26,7 @@
 #error "config.h must be included before the KIARA cooling headers"
 #endif
 #include "chemistry/KIARA/dust.h"
+#include "chemistry/KIARA/dust_lognormal.h"
 #include "crackle/grackle.h"
 
 /**
@@ -208,17 +209,25 @@ struct cooling_function_data {
    * only, 1 = the cold phase for the cold mass fraction of each step and the
    * warm phase for the rest, 2 = as 1, with the dense-gas fraction of the
    * Wada & Norman (2007) lognormal of the cold phase spent in dense clouds at
-   * the star-formation critical density */
+   * the star-formation critical density, 3 = as 1, with the collisions and
+   * grain growth of the cold phase averaged over that lognormal, the mass
+   * above the critical density at the critical density */
   int dust_collision_phases;
 
-  /*! For dust_collision_phases 2: the critical density of the lognormal star
+#if KIARA_DUST_N_BINS > 0
+  /*! For dust_collision_phases 3: the collision operators averaged over the
+   * lognormal, tabulated at start-up (not written to restart files) */
+  struct kiara_dust_lognormal_table dust_lognormal_table;
+#endif
+
+  /*! For dust_collision_phases 2 and 3: the critical density of the lognormal star
    * formation (KIARAStarFormation:lognormal_critical_density) and the
    * characteristic density of the lognormal (Wada & Norman 2007, Table 1),
    * physical, internal units */
   double dust_dense_cloud_density;
   double dust_lognormal_rho0;
 
-  /*! For dust_collision_phases 2: lowest temperature of the dense clouds
+  /*! For dust_collision_phases 2 and 3: lowest temperature of the dense clouds
    * (SPH:minimal_temperature), internal units */
   double dust_dense_cloud_T_min;
 

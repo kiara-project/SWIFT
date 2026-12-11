@@ -207,6 +207,10 @@ typedef struct
   double dust_aromatisation_time_Myr; // size bins: UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked
   double dust_aromatic_balance_G0; // size bins: G* of the ISM reversion of aromatic carbon (rate G*/tau); f -> G0/(G0+G*); 0 = none
   double dust_aromatic_Z_threshold; // size bins: Z_c (solar units) of the aromatic suppression S = 1/(1+(Z_c/Z)^4); 0 = none
+  int dust_lognormal_growth; // size bins: grain growth in the subgrid ISM averaged over the star-formation lognormal (dust_collision_phases 3)
+  double dust_lognormal_upper_cgs; // its critical density (g/cm^3), the mass above it is put there
+  double dust_lognormal_T_min; // lowest temperature in its pressure balance (K)
+  double dust_lognormal_T_warm; // highest temperature in its pressure balance, the warm ISM's (K)
   double sne_coeff;
   double sne_shockspeed;
   double dust_grainsize;
