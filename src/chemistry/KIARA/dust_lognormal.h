@@ -92,35 +92,6 @@ static inline int kiara_dust_lognormal_nodes(
   return n;
 }
 
-/**
- * @brief Factor on crackle's grain growth rate for the lognormal.
- *
- * crackle's growth rate per unit dust mass goes as rho T_gas^(1/2) (at fixed
- * dust temperature). Each density of the lognormal is in pressure balance
- * with the mean, T = T_mean rho_mean / rho, between T_min and the warm-phase
- * temperature T_warm (the lowest density of the lognormal).
- *
- * @return <rho T^(1/2)> over rho_mean T_mean^(1/2), weighted by mass.
- */
-static inline double kiara_dust_lognormal_growth_factor(
-    const double mean_over_rho0, const double upper_over_rho0,
-    const double T_mean, const double T_min, const double T_warm) {
-
-  if (!(mean_over_rho0 < upper_over_rho0) || !(T_mean > 0.)) return 1.;
-  const double lower_over_rho0 =
-      mean_over_rho0 * fmin(T_mean / T_warm, 1.);
-  double ratio[KIARA_DUST_LOGNORMAL_NODES + 2];
-  double weight[KIARA_DUST_LOGNORMAL_NODES + 2];
-  const int n = kiara_dust_lognormal_nodes(mean_over_rho0, upper_over_rho0,
-                                           lower_over_rho0, ratio, weight);
-  double factor = 0.;
-  for (int k = 0; k < n; k++) {
-    const double T = fmin(fmax(T_mean / ratio[k], T_min), fmax(T_warm, T_mean));
-    factor += weight[k] * ratio[k] * sqrt(T / T_mean);
-  }
-  return factor;
-}
-
 /*! Averaged collision operators on the table: kernel (cm^3/s, per unit of the
  * mean dust density) and kernel x product (grams per collision), per material
  * and pair i < j */

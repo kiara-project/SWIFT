@@ -3709,21 +3709,11 @@ void cooling_set_crackle_dust_parameters(
         cooling->dust_aromatisation_time_Myr;
     chemistry->dust_aromatic_balance_G0 = cooling->dust_aromatic_balance_G0;
     chemistry->dust_aromatic_Z_threshold = cooling->dust_aromatic_Z_threshold;
-    chemistry->dust_lognormal_growth = cooling->dust_collision_phases == 3;
-    chemistry->dust_lognormal_upper_cgs =
-        cooling->dust_dense_cloud_density * KIARA_DUST_LOGNORMAL_RHO0_CGS /
-        cooling->dust_lognormal_rho0;
-    chemistry->dust_lognormal_T_min = cooling->dust_dense_cloud_T_min;
-    chemistry->dust_lognormal_T_warm = cooling->subgrid_threshold_T;
 #else
     chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
     chemistry->dust_aromatic_balance_G0 = 0.;
     chemistry->dust_aromatic_Z_threshold = 0.;
-    chemistry->dust_lognormal_growth = 0;
-    chemistry->dust_lognormal_upper_cgs = 0.;
-    chemistry->dust_lognormal_T_min = 0.;
-    chemistry->dust_lognormal_T_warm = 0.;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;

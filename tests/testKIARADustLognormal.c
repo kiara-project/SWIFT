@@ -1,5 +1,5 @@
 /* KIARA dust in the star-formation lognormal of the subgrid ISM: the mass
- * quadrature, the growth factor against a fine integral, and the averaged
+ * quadrature and the averaged
  * collision operator against Monte Carlo sampling of the densities and of the
  * Gaussian bin velocities with KIARA's own collision operators. */
 #include "chemistry/KIARA/dust_grid.h"
@@ -52,21 +52,6 @@ static void check_nodes(void) {
   const double f_c = 0.5 * erfc((log(upper) - s2) / (sqrt(2.) * s));
   assert(fabs(mass_above - f_c) < 1.e-12);
   printf("nodes: %d, mass at the critical density %.4f\n", n, mass_above);
-}
-
-static void check_growth(void) {
-  double fine = 0., norm = 0.;
-  for (int k = 0; k < 400000; k++) {
-    const double x = -10. + 20. * (k + 0.5) / 400000.;
-    const double w = exp(-0.5 * x * x), ratio = clamp_ratio(x);
-    fine += w * ratio * sqrt(fmin(fmax(T_mean / ratio, T_min), T_warm) / T_mean);
-    norm += w;
-  }
-  fine /= norm;
-  const double factor =
-      kiara_dust_lognormal_growth_factor(mean, upper, T_mean, T_min, T_warm);
-  printf("growth factor %.4f, fine integral %.4f\n", factor, fine);
-  assert(fabs(factor / fine - 1.) < 0.01);
 }
 
 static void check_collisions(const struct kiara_dust_collision_grid *grid,
@@ -135,7 +120,6 @@ int main(void) {
   struct kiara_dust_collision_grid grid;
   assert(kiara_dust_collision_grid_init(&grid, radius, 2.4));
   check_nodes();
-  check_growth();
   check_collisions(&grid, kiara_dust_carbonaceous);
   check_collisions(&grid, kiara_dust_silicate);
   return 0;

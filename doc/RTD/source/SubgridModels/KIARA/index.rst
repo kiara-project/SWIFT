@@ -201,8 +201,8 @@ the cold phase, :math:`T = T_c\,\rho_c/\rho_{\rm crit}`, at least
 cold-phase Mach number. Where the cold phase is already denser than the
 critical density, it is used as is.
 
-With ``dust_collision_phases: 3``, the collisions and the grain growth of the
-cold phase are instead averaged over the lognormal density distribution of the
+With ``dust_collision_phases: 3``, the collisions of the cold phase are
+instead averaged over the lognormal density distribution of the
 lognormal star formation itself. Its volume-weighted mean is the cold-phase
 density :math:`\rho_c`, so :math:`\sigma^2 = 2\ln(\rho_c/\rho_0)`, and
 weighted by mass (as the dust is) :math:`\ln\rho` is centred on
@@ -211,17 +211,20 @@ cold phase, :math:`T = T_c\,\rho_c/\rho`, at least
 ``SPH:minimal_temperature``. The mass above the critical density is put at the
 critical density, and the mass below the density at which :math:`T` would reach
 the warm-ISM temperature (``subgrid_threshold_T_K``; this needs an isothermal
-warm ISM, ``subgrid_warm_ism_EOS: 0``) at that density. Crackle's growth rate,
-which goes as :math:`\rho\,T^{1/2}`, is multiplied by its mass-weighted mean
-over this distribution relative to the mean density. The collision operator
+warm ISM, ``subgrid_warm_ism_EOS: 0``) at that density. The collision operator
 (kernels and fragment masses) is averaged over the same distribution and over
 the Maxwellian relative speeds of the grains of each pair of bins (the bin
 velocities of the other settings are Gaussian), and tabulated at start-up
 against the cold-phase density and temperature. In the cold phase this replaces
 the random bin velocities and the velocity cap. Where the cold phase is already
-denser than the critical density, it is used as is. On the MW-like gas of a
-z = 0 test (:math:`n_{\rm H} \approx 20\,{\rm cm^{-3}}`, 400 K), the growth
-rate is about 4 times that at the mean density.
+denser than the critical density, it is used as is. Grain growth stays at the
+mean cold-phase density: averaged over the distribution, crackle's rate
+(:math:`\propto \rho\,T^{1/2}`) would be about 4 times higher in MW-like
+gas at z = 0, but at the critical density the accretion time is a few Myr, so
+the gas-phase metals of the dense clouds deplete well within their lifetime,
+which one depletion per particle cannot follow. Averaged growth also adds its
+mass mostly to the small grains, steepening the extinction curves of low-mass
+galaxies, where coagulation is slow.
 
 ``KIARACooling:dust_grain_velocity_model: 1`` replaces Li et al.'s velocities
 by those of Hirashita & Aoyama (2019, equation 18), for grains coupled to a

@@ -209,8 +209,8 @@ struct cooling_function_data {
    * only, 1 = the cold phase for the cold mass fraction of each step and the
    * warm phase for the rest, 2 = as 1, with the dense-gas fraction of the
    * Wada & Norman (2007) lognormal of the cold phase spent in dense clouds at
-   * the star-formation critical density, 3 = as 1, with the collisions and
-   * grain growth of the cold phase averaged over that lognormal, the mass
+   * the star-formation critical density, 3 = as 1, with the collisions of the
+   * cold phase averaged over that lognormal, the mass
    * above the critical density at the critical density */
   int dust_collision_phases;
 
