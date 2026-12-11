@@ -190,6 +190,17 @@ phase is on the warm-ISM equation of state (``subgrid_threshold_T_K``) in
 pressure balance with the clouds, :math:`\rho_w u_w = \rho u`, and has the same
 dust-to-gas ratio.
 
+With ``dust_collision_phases: 2``, the dust also spends part of the cold phase
+in dense clouds, where it coagulates fastest. The clouds are the star-forming
+gas of the lognormal star formation (Wada & Norman 2007): they are at
+``KIARAStarFormation:lognormal_critical_density``, and the fraction of the cold
+phase in them is the mass fraction of the lognormal above that density, which
+the star formation also uses. Their temperature is set by pressure balance with
+the cold phase, :math:`T = T_c\,\rho_c/\rho_{\rm crit}`, at least
+``SPH:minimal_temperature`` and the CMB, and their grain velocities use the
+cold-phase Mach number. Where the cold phase is already denser than the
+critical density, it is used as is.
+
 ``KIARACooling:dust_grain_velocity_model: 1`` replaces Li et al.'s velocities
 by those of Hirashita & Aoyama (2019, equation 18), for grains coupled to a
 Kolmogorov cascade whose largest eddies move at Mach number :math:`M`:

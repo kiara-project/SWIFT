@@ -367,7 +367,10 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
                 ? "Hirashita & Yan (2009) sticking threshold"
                 : "grains slower than the 2 km/s shattering threshold stick");
   message("Dust grain collisions in %s, grain velocities from %s",
-          cooling->dust_collision_phases == 1
+          cooling->dust_collision_phases == 2
+              ? "the cold and warm phases of the subgrid ISM and dense clouds "
+                "at the star-formation critical density"
+          : cooling->dust_collision_phases == 1
               ? "the cold and warm phases of the subgrid ISM"
               : "the cold phase of the subgrid ISM",
           cooling->dust_grain_velocity_model == 1 ? "Hirashita & Aoyama (2019)"
@@ -2406,7 +2409,11 @@ static void cooling_dust_collisions_in_phase(
  * fraction f_c of the step in the cold phase and the rest in the warm phase,
  * on the warm-ISM equation of state in pressure balance with the clouds
  * (rho_w u_w = rho u), as grains cycling between the phases would; the
- * dust-to-gas ratio is the same in both.
+ * dust-to-gas ratio is the same in both. With 2 the dust also spends the
+ * dense-gas fraction of the cold phase, the mass fraction of the Wada & Norman
+ * (2007) lognormal above KIARAStarFormation:lognormal_critical_density, in
+ * clouds at that density, in pressure balance with the cold phase (at least
+ * SPH:minimal_temperature and the CMB), with the cold-phase Mach number.
  *
  * @param phys_const The physical constants in internal units.
  * @param us The internal system of units.
@@ -2439,12 +2446,12 @@ static void cooling_dust_collisions(
   /* The phases the grains are in: their density, specific energy and
    * temperature (internal units), and the fraction of the step spent there */
   int n_phases = 0;
-  double phase_rho[2], phase_u[2], phase_T[2], phase_mach[2], phase_time[2];
+  double phase_rho[3], phase_u[3], phase_T[3], phase_mach[3], phase_time[3];
   if (p->cooling_data.subgrid_temp > 0.f &&
       p->cooling_data.subgrid_fcold > 1.e-6f) {
     /* The cold clouds of star-forming gas */
     const double f_cold =
-        cooling->dust_collision_phases == 1
+        cooling->dust_collision_phases >= 1
             ? fmin(fmax((double)p->cooling_data.subgrid_fcold, 0.), 1.)
             : 1.;
     phase_rho[0] = cooling_get_subgrid_density(p, xp);
@@ -2466,6 +2473,35 @@ static void cooling_dust_collisions(
       phase_time[1] = 1. - f_cold;
       n_phases = 2;
     }
+    /* Dense clouds within the cold phase: the mass fraction of the Wada &
+     * Norman (2007) lognormal above the star-formation critical density, as
+     * the lognormal star formation computes it, spent at that density, in
+     * pressure balance with the cold phase (at least SPH:minimal_temperature
+     * and the CMB). Not when the cold phase is already that dense. */
+    const double rho_cold = phase_rho[0];
+    const double rho_dense = cooling->dust_dense_cloud_density;
+    const double rho_0 = cooling->dust_lognormal_rho0;
+    if (cooling->dust_collision_phases == 2 && rho_cold < rho_dense &&
+        rho_cold > 1.001 * rho_0) {
+      const double sigma = sqrt(2. * log(rho_cold / rho_0));
+      const double z_crit =
+          (log(rho_dense / rho_0) - sigma * sigma) / (sqrt(2.) * sigma);
+      const double f_dense = 0.5 * erfc(z_crit);
+      if (f_dense > 0.) {
+        const double T_dense =
+            fmax(fmax(phase_T[0] * rho_cold / rho_dense,
+                      cooling->dust_dense_cloud_T_min),
+                 cooling->T_CMB_0 * (1. + cosmo->z));
+        phase_rho[n_phases] = rho_dense;
+        phase_u[n_phases] = cooling_convert_temp_to_u(
+            T_dense, xp->cooling_data.e_frac, cooling, p, xp);
+        phase_T[n_phases] = T_dense;
+        phase_mach[n_phases] = cooling->dust_grain_velocity_mach_cold;
+        phase_time[n_phases] = f_cold * f_dense;
+        phase_time[0] = f_cold * (1. - f_dense);
+        n_phases++;
+      }
+    }
   } else {
     /* ISM gas without a cold phase */
     phase_rho[0] = hydro_get_physical_density(p, cosmo);
@@ -2483,7 +2519,7 @@ static void cooling_dust_collisions(
   const double proton_mass_cgs =
       phys_const->const_proton_mass *
       units_cgs_conversion_factor(us, UNIT_CONV_MASS);
-  double rho_cgs[2], c_s[2], n_H[2], T_cgs[2];
+  double rho_cgs[3], c_s[3], n_H[3], T_cgs[3];
   int any_phase = 0;
   for (int k = 0; k < n_phases; k++) {
     rho_cgs[k] =
@@ -2546,7 +2582,7 @@ static void cooling_dust_collisions(
   uint64_t rng_state = ((uint64_t)(seed_a * 9007199254740992.)) ^
                        (((uint64_t)(seed_b * 9007199254740992.)) << 11);
 
-  /* The cold phase first, then the warm one */
+  /* The cold phase first, then the warm one and the dense clouds */
   for (int k = 0; k < n_phases; k++) {
     if (!(phase_time[k] > 0.)) continue;
     cooling_dust_collisions_in_phase(cooling, &grid, rows, rho_cgs[k], c_s[k],

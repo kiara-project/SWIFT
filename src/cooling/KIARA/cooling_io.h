@@ -617,9 +617,21 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
       parameter_file, "KIARACooling:dust_collision_velocity_cap", 1.);
   cooling->dust_collision_phases = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_collision_phases", 0);
-  if (cooling->dust_collision_phases != 0 &&
-      cooling->dust_collision_phases != 1)
-    error("KIARACooling:dust_collision_phases must be 0 or 1");
+  if (cooling->dust_collision_phases < 0 || cooling->dust_collision_phases > 2)
+    error("KIARACooling:dust_collision_phases must be 0, 1 or 2");
+  /* The dense clouds of dust_collision_phases 2 are the star-forming gas of
+   * the lognormal star formation: its critical density (rho / m_H, as there)
+   * and the characteristic density 10^-1.5 Msun/pc^3 of Wada & Norman (2007) */
+  cooling->dust_dense_cloud_density =
+      parser_get_opt_param_double(
+          parameter_file, "KIARAStarFormation:lognormal_critical_density",
+          1.e3) *
+      1.673e-24 / units_cgs_conversion_factor(us, UNIT_CONV_DENSITY);
+  cooling->dust_lognormal_rho0 =
+      pow(10., -1.5) * 1.98841e33 / pow(3.08567758149e18, 3.) /
+      units_cgs_conversion_factor(us, UNIT_CONV_DENSITY);
+  cooling->dust_dense_cloud_T_min = parser_get_opt_param_double(
+      parameter_file, "SPH:minimal_temperature", 0.); /* internal units */
   cooling->dust_grain_velocity_model = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_grain_velocity_model", 0);
   if (cooling->dust_grain_velocity_model != 0 &&

@@ -206,8 +206,21 @@ struct cooling_function_data {
 
   /*! Phases the grains collide in, in the subgrid ISM: 0 = the cold phase
    * only, 1 = the cold phase for the cold mass fraction of each step and the
-   * warm phase for the rest */
+   * warm phase for the rest, 2 = as 1, with the dense-gas fraction of the
+   * Wada & Norman (2007) lognormal of the cold phase spent in dense clouds at
+   * the star-formation critical density */
   int dust_collision_phases;
+
+  /*! For dust_collision_phases 2: the critical density of the lognormal star
+   * formation (KIARAStarFormation:lognormal_critical_density) and the
+   * characteristic density of the lognormal (Wada & Norman 2007, Table 1),
+   * physical, internal units */
+  double dust_dense_cloud_density;
+  double dust_lognormal_rho0;
+
+  /*! For dust_collision_phases 2: lowest temperature of the dense clouds
+   * (SPH:minimal_temperature), internal units */
+  double dust_dense_cloud_T_min;
 
   /*! Grain velocity dispersion: 0 = Li et al. (2021, Eq. 15, Larson's law),
    * 1 = Hirashita & Aoyama (2019, Eq. 18, Kolmogorov cascade) */
