@@ -52,8 +52,6 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
   error("This function should be called only with one of the Grackle cooling.");
 #endif
 
-  io_write_attribute_i(h_grp, "KIARA dust growth phase",
-                       cooling->dust_growth_phase);
 #if KIARA_DUST_N_BINS > 0
   io_write_attribute_i(h_grp, "KIARA dust materials", KIARA_DUST_N_MATERIALS);
   io_write_attribute_s(h_grp, "KIARA dust material order",
@@ -73,8 +71,6 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_coagulation);
   io_write_attribute_i(h_grp, "KIARA dust shattering",
                        cooling->dust_shattering);
-  io_write_attribute_i(h_grp, "KIARA dust coagulation sticking threshold",
-                       cooling->dust_coagulation_sticking);
   io_write_attribute_d(h_grp, "KIARA dust grain density [g/cm^3]",
                        cooling->dust_grain_density);
   io_write_attribute_d(h_grp, "KIARA dust collision velocity cap",
@@ -603,11 +599,6 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   /* Grain-grain collisions between the size bins */
   cooling->dust_coagulation = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_coagulation", 1);
-  cooling->dust_coagulation_sticking = parser_get_opt_param_int(
-      parameter_file, "KIARACooling:dust_coagulation_sticking", 1);
-  if (cooling->dust_coagulation_sticking != 0 &&
-      cooling->dust_coagulation_sticking != 1)
-    error("KIARACooling:dust_coagulation_sticking must be 0 or 1");
   cooling->dust_shattering = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_shattering", 1);
   cooling->dust_grain_density = parser_get_opt_param_double(
@@ -619,15 +610,16 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
       parameter_file, "KIARACooling:dust_collision_velocity_cap", 1.);
   cooling->dust_collision_phases = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_collision_phases", 0);
-  if (cooling->dust_collision_phases < 0 || cooling->dust_collision_phases > 3)
-    error("KIARACooling:dust_collision_phases must be 0, 1, 2 or 3");
+  if (cooling->dust_collision_phases != 0 &&
+      cooling->dust_collision_phases != 1 && cooling->dust_collision_phases != 3)
+    error("KIARACooling:dust_collision_phases must be 0, 1 or 3");
 #if KIARA_DUST_N_BINS == 0
   if (cooling->dust_collision_phases == 3)
     error("KIARACooling:dust_collision_phases 3 needs the dust size bins");
 #endif
-  /* The dense clouds of dust_collision_phases 2 (and the top of the lognormal
-   * of 3) are the star-forming gas of
-   * the lognormal star formation: its critical density (rho / m_H, as there)
+  /* The top of the lognormal of dust_collision_phases 3 is the star-forming
+   * gas of the lognormal star formation: its critical density (rho / m_H, as
+   * there)
    * and the characteristic density 10^-1.5 Msun/pc^3 of Wada & Norman (2007) */
   cooling->dust_dense_cloud_density =
       parser_get_opt_param_double(
@@ -675,10 +667,7 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
     error("KIARACooling:dust_aromatic_Z_threshold must be >= 0");
 #endif
 
-  cooling->dust_growth_phase = parser_get_opt_param_int(
-      parameter_file, "KIARACooling:dust_growth_phase", 0);
-  if (cooling->dust_growth_phase < 0 || cooling->dust_growth_phase > 1)
-    error("KIARACooling:dust_growth_phase must be 0 or 1");
+  /* Dust grows by accretion only in a cold phase colder than this */
   cooling->dust_growth_cold_T = parser_get_opt_param_double(
       parameter_file, "KIARAStarFormation:threshold_temperature_K", 1.e3) /
       units_cgs_conversion_factor(us, UNIT_CONV_TEMPERATURE);

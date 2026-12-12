@@ -98,19 +98,15 @@ the same rate, which crackle's rates give for 0.1 micron grains:
   grain) moves the dust from large to small grains; the size-dependent loss
   works the other way and needs shattering to balance it.
 
-Crackle grows dust wherever a particle is in the subgrid ISM, at the density
-and temperature of its cold phase. Particles that have just entered the
-subgrid ISM, or cannot cool, have a "cold" phase at the warm-ISM temperature
-and a density near the star-formation threshold; in MW-like galaxies of a
-z = 0 test this warm gas held most of the dust and did about half of the
-growth, with little coagulation to balance the small grains that growth makes.
+In the subgrid ISM, crackle grows dust at the density and temperature of the
+cold phase, for the cold mass fraction :math:`f_c` of each step, and only when
+the cold phase is colder than ``KIARAStarFormation:threshold_temperature_K``.
 Accretion is thought to happen mostly in the cold neutral and molecular gas.
-``KIARACooling:dust_growth_phase`` sets where the dust grows: 0 (default)
-everywhere in the subgrid ISM, as before; 1 only in the cold phase, for the
-cold mass fraction :math:`f_c` of each step, and only when the cold phase is
-colder than ``KIARAStarFormation:threshold_temperature_K``. This slows the
-growth in star-forming gas too, so ``dust_growth_densref`` needs
-recalibrating.
+Particles that have just entered the subgrid ISM, or cannot cool, have a
+"cold" phase at the warm-ISM temperature and a density near the
+star-formation threshold; growing dust there (as crackle did before) put most
+of the dust of MW-like galaxies at z = 0 in this warm gas, with little
+coagulation to balance the small grains that growth makes.
 
 With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
 tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of
@@ -204,20 +200,9 @@ phase is on the warm-ISM equation of state (``subgrid_threshold_T_K``) in
 pressure balance with the clouds, :math:`\rho_w u_w = \rho u`, and has the same
 dust-to-gas ratio.
 
-With ``dust_collision_phases: 2``, the dust also spends part of the cold phase
-in dense clouds, where it coagulates fastest. The clouds are the star-forming
-gas of the lognormal star formation (Wada & Norman 2007): they are at
-``KIARAStarFormation:lognormal_critical_density``, and the fraction of the cold
-phase in them is the mass fraction of the lognormal above that density, which
-the star formation also uses. Their temperature is set by pressure balance with
-the cold phase, :math:`T = T_c\,\rho_c/\rho_{\rm crit}`, at least
-``SPH:minimal_temperature`` and the CMB, and their grain velocities use the
-cold-phase Mach number. Where the cold phase is already denser than the
-critical density, it is used as is.
-
 With ``dust_collision_phases: 3``, the collisions of the cold phase are
-instead averaged over the lognormal density distribution of the
-lognormal star formation itself. Its volume-weighted mean is the cold-phase
+averaged over the lognormal density distribution of the lognormal star
+formation (Wada & Norman 2007). Its volume-weighted mean is the cold-phase
 density :math:`\rho_c`, so :math:`\sigma^2 = 2\ln(\rho_c/\rho_0)`, and
 weighted by mass (as the dust is) :math:`\ln\rho` is centred on
 :math:`\ln\rho_0 + \sigma^2`. Each density is in pressure balance with the
@@ -259,12 +244,11 @@ grains deep in the cascade, whose stopping time is short, much smaller than
 the Kolmogorov form, by 10 to 100 times in the ISM.
 
 ``KIARACooling:dust_coagulation`` and ``KIARACooling:dust_shattering`` (both 1
-by default) switch the two processes. Coagulating grains stick below the
-Hirashita & Yan (2009) threshold (``KIARACooling:dust_coagulation_sticking``
-1, the default), which in the cold phase is far below the grain velocities, of
-0.03 to 0.3 km/s, so that little coagulation happens. With 0 they stick
-whenever they are slower than the 2 km/s shattering threshold, as Hirashita &
-Aoyama (2019) assume for dense clouds.
+by default) switch the two processes. Grains stick whenever they are slower than the
+2 km/s shattering threshold, as Hirashita & Aoyama (2019) assume for dense
+clouds. (The Hirashita & Yan 2009 sticking threshold that Li et al. adopt,
+0.003 to 0.03 km/s, is far below the cold-phase grain velocities of 0.03 to
+0.3 km/s, so that almost no grains would coagulate.)
 
 Transport
 ---------

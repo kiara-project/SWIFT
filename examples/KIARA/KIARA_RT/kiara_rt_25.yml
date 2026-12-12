@@ -195,11 +195,10 @@ KIARACooling:
   dust_grain_size_max_micron:   1.0                     # largest radius (micron); log-spaced in between
   dust_initial_source:          SNII                    # size spectrum of dust without a size history (SNII or AGB)
   dust_coagulation:             1                       # grain-grain coagulation between the size bins
-  dust_coagulation_sticking:    1                       # 1: Hirashita & Yan (2009) sticking threshold; 0: stick below the 2 km/s shattering threshold
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)
-  dust_collision_phases:        1                       # 1: cold phase for f_c of each step, warm phase for the rest; 2: + WN07 dense clouds; 3: cold phase averaged over the WN07 lognormal
+  dust_collision_phases:        1                       # 0: cold phase only; 1: cold phase for f_c of each step, warm phase for the rest; 3: as 1, cold phase averaged over the WN07 lognormal
   dust_grain_velocity_model:    1                       # grain velocities: 0 = Li+21 (Larson), 1 = Hirashita & Aoyama 2019 (Kolmogorov)
   dust_grain_velocity_mach_cold: 1.0                    # Hirashita & Aoyama Mach number in the cold phase
   dust_grain_velocity_mach_warm: 1.0                    # Hirashita & Aoyama Mach number in warm ISM gas
@@ -207,7 +206,6 @@ KIARACooling:
   dust_aromatisation_time_Myr:  0                       # UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked (all carbon aromatic)
   dust_aromatic_balance_G0:     0                       # G* of the ISM reversion of aromatic carbon, f -> G0/(G0+G*); 0 = none
   dust_aromatic_Z_threshold:    0                       # Z_c (Zsun): aromatic share suppressed at low Z, f -> S G0/(G0+G*), S = 1/(1+(Z_c/Z)^4); 0 = none
-  dust_growth_phase:            0                       # where dust grows by accretion in the subgrid ISM: 0 everywhere; 1 cold phase only (x f_c, below the SF threshold T)
   dust_oxygen_stoichiometric_cap: 1                      # 1: limit dust O to oxides of the dust Mg, Si, Ca, Fe
   H2_isrf_dissociation:         1                      # 1: G0-driven LW H2 photodissociation, self- and dust-shielded
   H2_shield_mean_density:       1                      # 1: H2 shielding column at the mean (not cold-cloud) density

@@ -40,8 +40,7 @@ static inline size_t kiara_dust_lognormal_cell(const int density,
  * the Gaussian bin velocities of the cold phase, the relative speed of grains
  * in bins i and j has a Maxwellian distribution, with per-component variance
  * (sigma_i^2 + sigma_j^2) / 3; like there, grains in the same bin do not
- * collide. Pairs slower than the coagulation threshold stick and pairs faster
- * than 2 km/s shatter. The kernel is per unit of the dust density at the mean
+ * collide. Pairs slower than 2 km/s stick and faster pairs shatter. The kernel is per unit of the dust density at the mean
  * density: each density contributes its mass fraction times rho / rho_mean.
  *
  * @param kernel Output: averaged kernel (cm^3/s), [i][j] for i < j.
@@ -49,7 +48,7 @@ static inline size_t kiara_dust_lognormal_cell(const int density,
  */
 static inline void kiara_dust_lognormal_operator(
     const struct kiara_dust_collision_grid *grid, const double grain_density,
-    const enum kiara_dust_material material, const int sticking_threshold,
+    const enum kiara_dust_material material,
     const double mean_over_rho0, const double upper_over_rho0,
     const double rho0_cgs, const double T_mean, const double T_min,
     const double T_warm, const double mach,
@@ -99,12 +98,6 @@ static inline void kiara_dust_lognormal_operator(
       for (int j = i + 1; j < KIARA_DUST_N_BINS; j++) {
         const double scale =
             sqrt((sigma[i] * sigma[i] + sigma[j] * sigma[j]) / 3.);
-        const double threshold =
-            sticking_threshold
-                ? kiara_dust_coagulation_threshold(grid->radius[i],
-                                                   grid->radius[j],
-                                                   grain_density, material)
-                : 2.e5;
         const double radius_sum = grid->radius[i] + grid->radius[j];
         const double area = pi * radius_sum * radius_sum;
         double coagulation_rate = 0.;
@@ -112,16 +105,14 @@ static inline void kiara_dust_lognormal_operator(
           const double speed = scale * u_node[q];
           const double rate =
               weight[d] * ratio[d] * u_weight[q] * area * speed;
-          if (speed < threshold) {
+          if (speed < 2.e5) {
             coagulation_rate += rate;
-          } else if (speed > 2.e5) {
+          } else {
             for (int k = 0; k < KIARA_DUST_N_BINS; k++) fragments[k] = 0.;
             kiara_dust_shattering_products(grid, i, j, speed, grain_density,
                                            material, fragments);
             for (int k = 0; k < KIARA_DUST_N_BINS; k++)
               rate_product[i][j][k] += rate * fragments[k];
-          } else {
-            continue; /* bounce */
           }
           kernel[i][j] += rate;
         }
@@ -143,7 +134,7 @@ static inline void kiara_dust_lognormal_operator(
 static inline void kiara_dust_lognormal_table_build(
     struct kiara_dust_lognormal_table *table,
     const struct kiara_dust_collision_grid *grid, const double grain_density,
-    const int sticking_threshold, const double upper_over_rho0,
+    const double upper_over_rho0,
     const double rho0_cgs, const double T_min, const double T_warm,
     const double mach) {
 
@@ -170,7 +161,7 @@ static inline void kiara_dust_lognormal_table_build(
         const size_t cell = kiara_dust_lognormal_cell(d, t, m);
         kiara_dust_lognormal_operator(
             grid, grain_density, (enum kiara_dust_material)m,
-            sticking_threshold, mean_over_rho0, upper_over_rho0, rho0_cgs,
+            mean_over_rho0, upper_over_rho0, rho0_cgs,
             T_mean, T_min, T_warm, mach,
             (double(*)[KIARA_DUST_N_BINS])(table->kernel + cell * pairs),
             (double(*)[KIARA_DUST_N_BINS][KIARA_DUST_N_BINS])(

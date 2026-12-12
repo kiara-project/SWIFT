@@ -188,27 +188,6 @@ static void check_velocities(void) {
     assert(approx(kiara_dust_collision_velocity_ha19(a, n_H, T, M, rho_gr), v,
                   1.e-12));
   }
-
-  /* Sticking threshold: graphite and quartz of Hirashita & Yan's table 2,
-   * with their reduced modulus 1/E = (1 - nu)^2/E_1 + (1 - nu)^2/E_2 */
-  const double gamma[2] = {12., 25.}, E[2] = {3.4e10, 5.4e11},
-               nu[2] = {.5, .17};
-  for (int m = 0; m < KIARA_DUST_N_MATERIALS; ++m) {
-    const double a1 = 2.e-7, a2 = 3.e-6, rho_gr = 2.4;
-    const double E_red = 1. / (2. * (1. - nu[m]) * (1. - nu[m]) / E[m]);
-    const double R = a1 * a2 / (a1 + a2);
-    const double v =
-        2.14 * 10. * sqrt((a1 * a1 * a1 + a2 * a2 * a2) / pow(a1 + a2, 3.)) *
-        pow(gamma[m], 5. / 6.) / (cbrt(E_red) * pow(R, 5. / 6.) * sqrt(rho_gr));
-    assert(approx(kiara_dust_coagulation_threshold(a1, a2, rho_gr,
-                                                   (enum kiara_dust_material)m),
-                  v, 1.e-12));
-    /* Smaller grains stick at higher speeds */
-    assert(kiara_dust_coagulation_threshold(a1, a1, rho_gr,
-                                            (enum kiara_dust_material)m) >
-           kiara_dust_coagulation_threshold(a2, a2, rho_gr,
-                                            (enum kiara_dust_material)m));
-  }
 }
 
 /* Each pair's products hold the mass of the colliding grains */
@@ -250,7 +229,7 @@ static void check_collisions(const double *radius) {
                                             (const double(*)[3])velocity);
       else
         kiara_dust_coagulation_operator_init(&op, &grid, 2.4, material,
-                                             (const double(*)[3])velocity, 1);
+                                             (const double(*)[3])velocity);
       check_products(&grid, &op);
 
       /* Equal-mass bins: lots of small grains to coagulate or large ones to
@@ -303,7 +282,7 @@ static void check_collisions(const double *radius) {
   memset(velocity, 0, sizeof(velocity));
   velocity[j][1] = .5;
   kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
-                                       (const double(*)[3])velocity, 1);
+                                       (const double(*)[3])velocity);
   double f[N] = {0}, dfdt[N];
   f[i] = .2;
   f[j] = .5;
@@ -315,19 +294,15 @@ static void check_collisions(const double *radius) {
   assert(approx(dfdt[i], -events * grid.mass[i], 1.e-12));
   assert(fabs(row_sum(dfdt)) <= 1.e-12 * events * grid.mass[j]);
 
-  /* At 1 km/s the pair is far above the sticking threshold: no coagulation
-   * with it, coagulation at the same rate law without it; none at 3 km/s,
-   * where the grains shatter instead */
+  /* Grains stick at the same rate law at 1 km/s, but not at 3 km/s, where
+   * they shatter instead */
   velocity[j][1] = 1.e5;
   kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
-                                       (const double(*)[3])velocity, 1);
-  assert(op.kernel[i][j] == 0.);
-  kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
-                                       (const double(*)[3])velocity, 0);
+                                       (const double(*)[3])velocity);
   assert(approx(op.kernel[i][j], K / .5 * 1.e5, 1.e-12));
   velocity[j][1] = 3.e5;
   kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
-                                       (const double(*)[3])velocity, 0);
+                                       (const double(*)[3])velocity);
   assert(op.kernel[i][j] == 0.);
 }
 

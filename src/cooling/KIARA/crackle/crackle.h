@@ -141,7 +141,7 @@ typedef struct
   double dust_aromatic_fraction;  // aromatic share of the carbonaceous dust
   const double *dust_grain_sizes;
   double dust_area_factor;
-  double dust_growth_weight;  // fraction of the step the dust can grow by accretion (dust_growth_phase), 1 by default
+  double dust_growth_weight;  // fraction of the step the dust can grow by accretion (the cold fraction in the subgrid ISM), 1 by default
 #endif
 
 } grackle_part_data;

@@ -194,10 +194,6 @@ struct cooling_function_data {
   int dust_coagulation;
   int dust_shattering;
 
-  /*! Coagulation sticking: 1 = Hirashita & Yan (2009) threshold, 0 = grains
-   * stick below the 2 km/s shattering threshold (Hirashita & Aoyama 2019) */
-  int dust_coagulation_sticking;
-
   /*! Material density of the grains, for the collisions (g/cm^3) */
   double dust_grain_density;
 
@@ -207,11 +203,9 @@ struct cooling_function_data {
 
   /*! Phases the grains collide in, in the subgrid ISM: 0 = the cold phase
    * only, 1 = the cold phase for the cold mass fraction of each step and the
-   * warm phase for the rest, 2 = as 1, with the dense-gas fraction of the
-   * Wada & Norman (2007) lognormal of the cold phase spent in dense clouds at
-   * the star-formation critical density, 3 = as 1, with the collisions of the
-   * cold phase averaged over that lognormal, the mass
-   * above the critical density at the critical density */
+   * warm phase for the rest, 3 = as 1, with the collisions of the cold phase
+   * averaged over the Wada & Norman (2007) lognormal of the lognormal star
+   * formation, the mass above the critical density at the critical density */
   int dust_collision_phases;
 
 #if KIARA_DUST_N_BINS > 0
@@ -220,14 +214,14 @@ struct cooling_function_data {
   struct kiara_dust_lognormal_table dust_lognormal_table;
 #endif
 
-  /*! For dust_collision_phases 2 and 3: the critical density of the lognormal star
+  /*! For dust_collision_phases 3: the critical density of the lognormal star
    * formation (KIARAStarFormation:lognormal_critical_density) and the
    * characteristic density of the lognormal (Wada & Norman 2007, Table 1),
    * physical, internal units */
   double dust_dense_cloud_density;
   double dust_lognormal_rho0;
 
-  /*! For dust_collision_phases 2 and 3: lowest temperature of the dense clouds
+  /*! For dust_collision_phases 3: lowest temperature in the lognormal
    * (SPH:minimal_temperature), internal units */
   double dust_dense_cloud_T_min;
 
@@ -259,14 +253,10 @@ struct cooling_function_data {
   double dust_aromatic_Z_threshold;
 #endif
 
-  /*! Where in the subgrid ISM dust grows by accretion: 0 = everywhere, at the
-   * cold-phase density and temperature; 1 = in the cold phase only, for the
-   * cold mass fraction f_c of each step, and only when the cold phase is
-   * colder than the star-formation threshold temperature */
-  int dust_growth_phase;
-
-  /*! For dust_growth_phase 1: the cold phase is cold below this temperature
-   * (KIARAStarFormation:threshold_temperature_K), internal units */
+  /*! Dust grows by accretion in the subgrid ISM only in the cold phase, for
+   * the cold mass fraction f_c of each step, and only when the cold phase is
+   * colder than this (KIARAStarFormation:threshold_temperature_K), internal
+   * units */
   double dust_growth_cold_T;
 
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:
