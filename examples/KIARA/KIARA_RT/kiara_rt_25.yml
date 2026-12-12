@@ -102,8 +102,8 @@ BlackHoles:
   rt_agn_max_eddington_ratio:   1.0                     # Cap on the RT luminosity in Eddington units
   target_neighbours:                  64                    # Number of neighbours (same as SPH)
   h_tolerance:                  7e-3
-  h_max:                        0.00500                 # max BH search radius in Mpc
-  h_min:                        0.00125                 # min BH search radius in Mpc
+  h_max:                        4 eps                   # max BH smoothing length: co-moving Mpc, or '<x> eps' = x times the Plummer baryon softening (10 ckpc here)
+  h_min:                        0.5 eps                 # min BH smoothing length: co-moving Mpc, or '<x> eps' = x times the Plummer baryon softening (1.25 ckpc here)
 
 FOF:
   basename:                        fof_halo_output      # Filename for the FOF halo catalogues.
