@@ -994,6 +994,89 @@ black_holes_account_adaf_feedback(
  * @param ti_current Current integer time value (for random numbers).
  * @param time Current physical time in the simulation.
  */
+/**
+ * @brief Energy a gas particle can take up from the whole-kernel ADAF mode
+ * this step, with the feedback loop's caps: a kick up to the ADAF speed cap
+ * plus heating up to the ADAF temperature cap (heating only if it is not
+ * drawn for a kick; only the kick for ISM gas without adaf_kick_all_gas).
+ * A jet particle first pays its jet heating (adaf_energy_to_jet_particles 1)
+ * and is then already at the jet temperature. Used by
+ * adaf_energy_reservoir to keep what the gas cannot take up.
+ *
+ * @param bi The black hole.
+ * @param pj The gas particle.
+ * @param mj The mass of the gas particle after nibbling.
+ * @param cosmo The cosmological model.
+ * @param bh_props The properties of the BH scheme.
+ * @param floor_props The properties of the entropy floor.
+ * @param ti_current Current integer time value (for random numbers).
+ * @param can_be_jet Can the particle be drawn for a jet?
+ * @param kernel_wt Its normalised jet selection weight.
+ */
+__attribute__((always_inline)) INLINE static double
+black_holes_adaf_capacity(const struct bpart *bi, const struct part *pj,
+                          const float mj, const struct cosmology *cosmo,
+                          const struct black_holes_props *bh_props,
+                          const struct entropy_floor_properties *floor_props,
+                          const integertime_t ti_current, const int can_be_jet,
+                          const float kernel_wt) {
+
+  /* Drifted energy: the swallow loop also sees foreign gas */
+  const double u_init = hydro_get_drifted_physical_internal_energy(pj, cosmo);
+  const double T_max =
+      (bh_props->adaf_maximum_temperature > 0.f)
+          ? bh_props->adaf_maximum_temperature
+          : fabs(bh_props->adaf_maximum_temperature) * bi->virial_temperature;
+  const double u_max = T_max * bh_props->temp_to_u_factor;
+  const double v_cap = (bh_props->adaf_wind_speed < 0.f)
+                           ? fabs(bh_props->adaf_wind_speed)
+                           : bi->v_kick;
+  const double E_kick_max = 0.5 * mj * v_cap * v_cap;
+
+  /* Jet particles: see black_holes_adaf_energy_on_jet_particle(). Below the
+   * ADAF mass limit (no jet energy) they are treated as other gas. */
+  const float jet_ramp = black_hole_compute_jet_energy_ramp(bi, cosmo, bh_props);
+  if (can_be_jet && jet_ramp > 0.f &&
+      black_holes_swallow_will_jet(bi, pj, kernel_wt, cosmo, bh_props,
+                                   ti_current)) {
+    if (!bh_props->adaf_energy_to_jet_particles) return 0.;
+    const double dE_jet =
+        black_holes_jet_heating_energy(bi, u_init, mj, jet_ramp, bh_props);
+    const double u_jet = u_init + dE_jet / mj;
+    return dE_jet + E_kick_max + fmax((u_max - u_jet) * mj, 0.);
+  }
+
+  const double E_heat_max = fmax((u_max - u_init) * mj, 0.);
+
+#if COOLING_GRACKLE_MODE >= 2
+  const int is_ism = (pj->cooling_data.subgrid_temp > 0.f);
+#else
+  const double n_H_cgs =
+      hydro_get_physical_density(pj, cosmo) * bh_props->rho_to_n_cgs;
+  const double T_gas_cgs =
+      u_init / (bh_props->temp_to_u_factor * bh_props->T_K_to_int);
+  const double T_EoS_cgs =
+      entropy_floor_temperature(pj, cosmo, floor_props) / bh_props->T_K_to_int;
+  const int is_ism =
+      (n_H_cgs > bh_props->adaf_heating_n_H_threshold_cgs &&
+       (T_gas_cgs < bh_props->adaf_heating_T_threshold_cgs ||
+        T_gas_cgs < T_EoS_cgs * bh_props->fixed_T_above_EoS_factor)) ||
+      pj->sf_data.SFR > 0.f;
+#endif
+
+  /* Not kickable: heating only */
+  if (!(bh_props->adaf_kick_all_gas || is_ism)) return E_heat_max;
+  const float rand_adaf_kick = random_unit_interval_two_IDs(
+      bi->id, pj->id, ti_current, random_number_BH_feedback);
+  if (!(bh_props->adaf_kick_factor > rand_adaf_kick)) return E_heat_max;
+
+  /* Kicked: the excess above the kick cap heats only with adaf_kick_all_gas
+   * (or with adaf_heat_first, which heats first) */
+  if (bh_props->adaf_kick_all_gas || bh_props->adaf_heat_first)
+    return E_kick_max + E_heat_max;
+  return E_kick_max;
+}
+
 __attribute__((always_inline)) INLINE static void
 runner_iact_nonsym_bh_gas_swallow(
     const float r2, const float dx[3], const float hi, const float hj,
@@ -1020,6 +1103,10 @@ runner_iact_nonsym_bh_gas_swallow(
       const float adaf_wt = mj * w_adaf;
       bi->adaf_wt_sum += adaf_wt;
       bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
+      if (bh_props->adaf_energy_reservoir && adaf_wt > 0.f)
+        bi->adaf_capacity += black_holes_adaf_capacity(
+            bi, pj, mj, cosmo, bh_props, floor_props, ti_current,
+            /*can_be_jet=*/0, /*kernel_wt=*/0.f);
       black_holes_account_adaf_feedback(bi, pj, mj, w_adaf, cosmo, bh_props,
                                         floor_props, ti_current,
                                         /*can_be_jet=*/0, /*kernel_wt=*/0.f);
@@ -1186,6 +1273,12 @@ runner_iact_nonsym_bh_gas_swallow(
 
       /* Normalized later */
       bi->adaf_energy_used_this_step += bi->adaf_energy_to_dump * adaf_wt;
+
+      /* What this particle can take up (adaf_energy_reservoir) */
+      if (bh_props->adaf_energy_reservoir && adaf_wt > 0.f)
+        bi->adaf_capacity += black_holes_adaf_capacity(
+            bi, pj, new_gas_mass, cosmo, bh_props, floor_props, ti_current,
+            /*can_be_jet=*/1, kernel_wt);
 
       /* Where this energy goes (diagnostics) */
       black_holes_account_adaf_feedback(bi, pj, new_gas_mass, w_adaf, cosmo,

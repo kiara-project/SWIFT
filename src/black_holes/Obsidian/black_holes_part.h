@@ -196,6 +196,15 @@ struct bpart {
   /*! Energy injected this step in the ADAF mode */
   float adaf_energy_used_this_step;
 
+  /*! ADAF energy not taken up by the gas, kept for later steps
+   * (adaf_energy_reservoir; decays on the feedback time-scale) */
+  float adaf_energy_reservoir;
+
+  /*! Energy the ADAF-eligible kernel gas can take up this step (kick up to
+   * the speed cap plus heating up to the temperature cap), from the swallow
+   * loop (adaf_energy_reservoir) */
+  float adaf_capacity;
+
   /*! sum(mi * wi) weights for accretion/feedback */
   float kernel_wt_sum;
 
@@ -240,6 +249,12 @@ struct bpart {
   /*! ADAF energy of the last step (whole-kernel mode), used by the accounting
    * in the next swallow loop */
   double fb_adaf_E_step;
+
+  /*! New ADAF energy of the last step (with adaf_energy_reservoir the
+   * energy offered, fb_adaf_E_step, also holds the reservoir), and the
+   * cumulative ADAF energy that decayed out of the reservoir (diagnostics) */
+  double fb_adaf_E_new_step;
+  double fb_adaf_E_decayed;
 
   /*! sum(mi * wi) weights for adaf heating */
   float adaf_wt_sum;

@@ -414,10 +414,19 @@ struct black_holes_props {
    * kick speed cap); 0 = kick first, then heat with what is above the cap */
   int adaf_heat_first;
 
-  /*! If 1, the jet mass reservoir decays on the time-scale on which the
-   * accretion disk drains (tdyn / dynamical_time_factor); the decayed mass is
-   * not launched */
+  /*! Decay of the jet mass reservoir (the decayed mass is not launched):
+   * 0 = none, 1 = on the accretion time-scale (the time-scale on which the
+   * accretion disk drains, tdyn / dynamical_time_factor), 2 = on the
+   * feedback time-scale (feedback_time_factor x the accretion time-scale) */
   int jet_reservoir_decay;
+
+  /*! If 1, ADAF energy the kernel gas cannot take up (above the kick speed
+   * and temperature caps) is kept for later steps instead of discarded; the
+   * reservoir decays on the feedback time-scale */
+  int adaf_energy_reservoir;
+
+  /*! Feedback time-scale in units of the accretion time-scale */
+  float feedback_time_factor;
 
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
@@ -1682,10 +1691,28 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       parser_get_opt_param_int(params, "ObsidianAGN:adaf_heat_first", 0);
   bp->jet_reservoir_decay =
       parser_get_opt_param_int(params, "ObsidianAGN:jet_reservoir_decay", 0);
-  if (engine_rank == 0 && bp->jet_reservoir_decay)
+  if (bp->jet_reservoir_decay < 0 || bp->jet_reservoir_decay > 2)
+    error("ObsidianAGN:jet_reservoir_decay must be 0, 1 or 2.");
+  bp->adaf_energy_reservoir =
+      parser_get_opt_param_int(params, "ObsidianAGN:adaf_energy_reservoir", 0);
+  bp->feedback_time_factor = parser_get_opt_param_float(
+      params, "ObsidianAGN:feedback_time_factor", 10.f);
+  if (bp->feedback_time_factor <= 0.f)
+    error("ObsidianAGN:feedback_time_factor must be > 0.");
+  if (engine_rank == 0 && bp->jet_reservoir_decay == 1)
     message(
-        "The jet mass reservoir decays on the accretion disk time-scale "
+        "The jet mass reservoir decays on the accretion time-scale "
         "(tdyn / dynamical_time_factor)");
+  if (engine_rank == 0 && bp->jet_reservoir_decay == 2)
+    message(
+        "The jet mass reservoir decays on the feedback time-scale (%g x the "
+        "accretion time-scale)",
+        bp->feedback_time_factor);
+  if (engine_rank == 0 && bp->adaf_energy_reservoir)
+    message(
+        "ADAF energy the gas cannot take up is kept, decaying on the feedback "
+        "time-scale (%g x the accretion time-scale)",
+        bp->feedback_time_factor);
 
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);
@@ -1796,6 +1823,17 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
         error("adaf_wind_speed_km_s must be non-zero in this case!");
       }
     }
+  }
+
+  if (bp->adaf_energy_reservoir) {
+    if (bp->adaf_wind_mass_loading != 0.f)
+      error(
+          "ObsidianAGN:adaf_energy_reservoir needs the whole-kernel ADAF mode "
+          "(adaf_f_quasar_psi < 0).");
+    if (bp->adaf_energy_to_jet_particles == 2)
+      error(
+          "ObsidianAGN:adaf_energy_reservoir does not work with "
+          "adaf_energy_to_jet_particles 2 (uncapped jet particles).");
   }
 
   /* Do not decouple the ADAF winds */
