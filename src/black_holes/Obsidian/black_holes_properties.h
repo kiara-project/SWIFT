@@ -28,8 +28,10 @@
 #include "parser_mass.h"
 #include "exp10.h"
 #include "hydro_properties.h"
+#include "kernel_gravity.h"
 
 /* Includes. */
+#include <ctype.h>
 #include <float.h>
 #include <math.h>
 #include <string.h>
@@ -87,8 +89,16 @@ struct black_holes_props {
   /*! Maximum smoothing length (co-moving; <= 0 = the hydro h_max) */
   float h_max;
 
+  /*! Maximum smoothing length in units of the current Plummer-equivalent
+   * baryon softening ("<x> eps"; 0 = not used, h_max applies) */
+  float h_max_eps;
+
   /*! Minimum smoothing length (co-moving; <= 0 = the hydro h_min) */
   float h_min;
+
+  /*! Minimum smoothing length in units of the current Plummer-equivalent
+   * baryon softening ("<x> eps"; 0 = not used, h_min applies) */
+  float h_min_eps;
 
   /*! Tolerance on neighbour number  (for info only)*/
   float delta_neighbours;
@@ -403,6 +413,20 @@ struct black_holes_props {
    * the ADAF temperature cap, and only the rest kicks it (up to the ADAF
    * kick speed cap); 0 = kick first, then heat with what is above the cap */
   int adaf_heat_first;
+
+  /*! Decay of the jet mass reservoir (the decayed mass is not launched):
+   * 0 = none, 1 = on the accretion time-scale (the time-scale on which the
+   * accretion disk drains, tdyn / dynamical_time_factor), 2 = on the
+   * feedback time-scale (feedback_time_factor x the accretion time-scale) */
+  int jet_reservoir_decay;
+
+  /*! If 1, ADAF energy the kernel gas cannot take up (above the kick speed
+   * and temperature caps) is kept for later steps instead of discarded; the
+   * reservoir decays on the feedback time-scale */
+  int adaf_energy_reservoir;
+
+  /*! Feedback time-scale in units of the accretion time-scale */
+  float feedback_time_factor;
 
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
@@ -979,6 +1003,47 @@ black_holes_rt_agn_escape_fraction(const struct black_holes_props *props,
  * @param hydro_props The already read-in properties of the hydro scheme.
  * @param cosmo The cosmological model.
  */
+/**
+ * @brief Read an optional length parameter given either as a co-moving
+ * length or as a multiple of the softening ("<x> eps", also "<x>eps" and
+ * "<x>*eps").
+ *
+ * @param params The parsed parameter file.
+ * @param name The parameter name.
+ * @param length Set to the length (-1 if unset or given in eps).
+ * @param eps_multiple Set to the multiple of the softening (0 if not).
+ */
+INLINE static void black_holes_parse_length_or_eps(
+    struct swift_params *params, const char *name, float *length,
+    float *eps_multiple) {
+
+  *length = -1.f;
+  *eps_multiple = 0.f;
+  if (!parser_does_param_exist(params, name)) return;
+
+  char str[PARSER_MAX_LINE_SIZE];
+  parser_get_param_string(params, name, str);
+  char *end = NULL;
+  const double x = strtod(str, &end);
+  if (end == str) error("%s: cannot read a length from '%s'.", name, str);
+  while (*end != '\0' && (isspace((unsigned char)*end) || *end == '*')) end++;
+  if (*end == '\0') {
+    *length = x;
+    return;
+  }
+  char suffix[16] = {0};
+  int n = 0;
+  while (*end != '\0' && !isspace((unsigned char)*end) && n < 15)
+    suffix[n++] = tolower((unsigned char)*end++);
+  while (*end != '\0' && isspace((unsigned char)*end)) end++;
+  if (*end != '\0' || strcmp(suffix, "eps") != 0 || x <= 0.)
+    error(
+        "%s: '%s' is neither a co-moving length nor a positive multiple of "
+        "the softening ('<x> eps').",
+        name, str);
+  *eps_multiple = x;
+}
+
 INLINE static void black_holes_props_init(struct black_holes_props *bp,
                                           const struct phys_const *phys_const,
                                           const struct unit_system *us,
@@ -1092,11 +1157,13 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       parser_get_opt_param_int(params, "BlackHoles:max_ghost_iterations",
                                hydro_props->max_smoothing_iterations);
 
-  /* Maximum smoothing length */
-  bp->h_max = parser_get_opt_param_float(params, "BlackHoles:h_max", -1.f);
-
-  /* Minimum smoothing length */
-  bp->h_min = parser_get_opt_param_float(params, "BlackHoles:h_min", -1.f);
+  /* Smoothing length limits: co-moving lengths, or "<x> eps" = x times the
+   * current Plummer-equivalent baryon softening (follows the softening's
+   * switch from co-moving to physical), so they scale with the resolution */
+  black_holes_parse_length_or_eps(params, "BlackHoles:h_max", &bp->h_max,
+                                  &bp->h_max_eps);
+  black_holes_parse_length_or_eps(params, "BlackHoles:h_min", &bp->h_min,
+                                  &bp->h_min_eps);
 
   /* Time integration properties */
   const float max_volume_change =
@@ -1622,6 +1689,30 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->adaf_heat_first =
       parser_get_opt_param_int(params, "ObsidianAGN:adaf_heat_first", 0);
+  bp->jet_reservoir_decay =
+      parser_get_opt_param_int(params, "ObsidianAGN:jet_reservoir_decay", 0);
+  if (bp->jet_reservoir_decay < 0 || bp->jet_reservoir_decay > 2)
+    error("ObsidianAGN:jet_reservoir_decay must be 0, 1 or 2.");
+  bp->adaf_energy_reservoir =
+      parser_get_opt_param_int(params, "ObsidianAGN:adaf_energy_reservoir", 0);
+  bp->feedback_time_factor = parser_get_opt_param_float(
+      params, "ObsidianAGN:feedback_time_factor", 10.f);
+  if (bp->feedback_time_factor <= 0.f)
+    error("ObsidianAGN:feedback_time_factor must be > 0.");
+  if (engine_rank == 0 && bp->jet_reservoir_decay == 1)
+    message(
+        "The jet mass reservoir decays on the accretion time-scale "
+        "(tdyn / dynamical_time_factor)");
+  if (engine_rank == 0 && bp->jet_reservoir_decay == 2)
+    message(
+        "The jet mass reservoir decays on the feedback time-scale (%g x the "
+        "accretion time-scale)",
+        bp->feedback_time_factor);
+  if (engine_rank == 0 && bp->adaf_energy_reservoir)
+    message(
+        "ADAF energy the gas cannot take up is kept, decaying on the feedback "
+        "time-scale (%g x the accretion time-scale)",
+        bp->feedback_time_factor);
 
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);
@@ -1732,6 +1823,17 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
         error("adaf_wind_speed_km_s must be non-zero in this case!");
       }
     }
+  }
+
+  if (bp->adaf_energy_reservoir) {
+    if (bp->adaf_wind_mass_loading != 0.f)
+      error(
+          "ObsidianAGN:adaf_energy_reservoir needs the whole-kernel ADAF mode "
+          "(adaf_f_quasar_psi < 0).");
+    if (bp->adaf_energy_to_jet_particles == 2)
+      error(
+          "ObsidianAGN:adaf_energy_reservoir does not work with "
+          "adaf_energy_to_jet_particles 2 (uncapped jet particles).");
   }
 
   /* Do not decouple the ADAF winds */
@@ -2052,6 +2154,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
           "Black hole ADAF jets use the full MAD efficiency (jet energy not "
           "all taken from the spin)");
     }
+    if (bp->h_min_eps > 0.f || bp->h_max_eps > 0.f)
+      message("Black hole smoothing length limits in units of the current "
+              "Plummer baryon softening (0: not used): h_min %g, h_max %g",
+              bp->h_min_eps, bp->h_max_eps);
     if (bp->h_max > 0.f || bp->h_min > 0.f)
       message("Black hole smoothing length limits (co-moving): h_min %g, "
               "h_max %g (<= 0: the hydro limit)",
@@ -2250,6 +2356,42 @@ INLINE static void black_holes_struct_restore(
     const struct black_holes_props *props, FILE *stream) {
   restart_read_blocks((void *)props, sizeof(struct black_holes_props), 1,
                       stream, NULL, "black holes props");
+}
+
+/**
+ * @brief The maximum black hole smoothing length at the current time
+ * (co-moving).
+ *
+ * @param bp The #black_holes_props.
+ * @param hydro_h_max The hydro maximum smoothing length (the default).
+ * @param epsilon_baryon_cur The current co-moving baryon softening (kernel
+ * support, gravity_props->epsilon_baryon_cur).
+ */
+INLINE static float black_holes_props_get_h_max(
+    const struct black_holes_props *bp, const float hydro_h_max,
+    const float epsilon_baryon_cur) {
+  if (bp->h_max_eps > 0.f)
+    return bp->h_max_eps * epsilon_baryon_cur *
+           kernel_gravity_softening_plummer_equivalent_inv;
+  return (bp->h_max > 0.f) ? bp->h_max : hydro_h_max;
+}
+
+/**
+ * @brief The minimum black hole smoothing length at the current time
+ * (co-moving).
+ *
+ * @param bp The #black_holes_props.
+ * @param hydro_h_min The hydro minimum smoothing length (the default).
+ * @param epsilon_baryon_cur The current co-moving baryon softening (kernel
+ * support, gravity_props->epsilon_baryon_cur).
+ */
+INLINE static float black_holes_props_get_h_min(
+    const struct black_holes_props *bp, const float hydro_h_min,
+    const float epsilon_baryon_cur) {
+  if (bp->h_min_eps > 0.f)
+    return bp->h_min_eps * epsilon_baryon_cur *
+           kernel_gravity_softening_plummer_equivalent_inv;
+  return (bp->h_min > 0.f) ? bp->h_min : hydro_h_min;
 }
 
 /**

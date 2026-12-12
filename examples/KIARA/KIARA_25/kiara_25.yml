@@ -98,8 +98,8 @@ Stars:
 BlackHoles:
   target_neighbours:                  64                    # Number of neighbours (same as SPH)
   h_tolerance:                  7e-3
-  h_max:                        0.00500                 # max BH search radius in Mpc
-  h_min:                        0.00125                 # min BH search radius in Mpc
+  h_max:                        4 eps                   # max BH smoothing length: co-moving Mpc, or '<x> eps' = x times the Plummer baryon softening (10 ckpc here)
+  h_min:                        0.5 eps                 # min BH smoothing length: co-moving Mpc, or '<x> eps' = x times the Plummer baryon softening (1.25 ckpc here)
 
 FOF:
   basename:                        fof_halo_output      # Filename for the FOF halo catalogues.
@@ -254,7 +254,7 @@ KIARAFeedback:
   wind_velocity_suppression_redshift:   -11.
   wind_eta_suppression_redshift:        -11.
   metal_dependent_vwind:                0               # 0=Off, 1=vwind boost, 2=eta boost, 3=both boost
-  cold_wind_temperature_K:              8000            #
+  cold_wind_temperature_K:              8000            # 0 = winds keep their own temperature
   hot_wind_temperature_K:               8000            # converted to K from erg/g released by 1 SN per ~100Mo
   minimum_galaxy_stellar_mass_Msun:     32 mgas       # Floor for M* in the FIRE wind formula (Msun, or '<x> mgas'; 5.8e8 Msun at the calibration resolution)
   minimum_galaxy_stellar_mass_vwind_Msun: 32 mgas     # Floor for M* in the wind speed only (optional, default minimum_galaxy_stellar_mass_Msun; must be > 0)
@@ -305,6 +305,9 @@ ObsidianAGN:
   jet_subgrid_velocity_km_s:            100000.          # Subgrid jet velocity in km/s, sets the small-scale mass loading.
   jet_launch_dir:                       4               # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards
   jet_minimum_reservoir_mass_Msun:      2 mgas        # Mass that must build up in the jet reservoir before the jet releases energy, ~2 particle masses (Msun, or '<x> mgas'; 3.6e7 Msun at the calibration resolution)
+  jet_reservoir_decay:                  0             # decay of the jet mass reservoir (decayed mass not launched): 0 = none, 1 = on the accretion time-scale (t_dyn / dynamical_time_factor), 2 = on the feedback time-scale
+  adaf_energy_reservoir:                0             # 1 = ADAF energy the gas cannot take up (above the kick/temperature caps) is kept for later steps, decaying on the feedback time-scale
+  feedback_time_factor:                 10.           # feedback time-scale in units of the accretion time-scale (jet_reservoir_decay 2, adaf_energy_reservoir)
   jet_velocity_scaling_with_BH_mass:    0.0             # Scaling of jet_velocity with MBH for MBH>1e9
   lum_thresh_always_jet_1e45_erg_s:     1.0             # If BH accr rate gives a luminosity above this in units of 10^45 erg/s, always launch a jet
   jet_decouple_time_factor:             2.e-4
