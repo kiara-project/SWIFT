@@ -2224,6 +2224,19 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
     }
   }
 
+  /* Let the jet reservoir decay on the time-scale on which the accretion
+   * disk drains, so jets are launched close to when the mass was accreted.
+   * The decayed mass is never launched. Done every step, also when the BH
+   * is not in a jet state. */
+  if (props->jet_reservoir_decay && bp->jet_mass_reservoir > 0.f &&
+      tdyn_inv < FLT_MAX) {
+    const double decay_rate =
+        tdyn_inv * ((props->inverse_dynamical_time_factor > 0.f)
+                        ? props->inverse_dynamical_time_factor
+                        : 1.f);
+    bp->jet_mass_reservoir *= exp(-dt * decay_rate);
+  }
+
   if (bp->subgrid_mass < bp->mass) {
     /* In this case, the BH is still accreting from its (assumed) subgrid gas
      * mass reservoir left over when it was formed. There is some loss in this

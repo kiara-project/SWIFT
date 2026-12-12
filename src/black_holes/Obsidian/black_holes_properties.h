@@ -404,6 +404,11 @@ struct black_holes_props {
    * kick speed cap); 0 = kick first, then heat with what is above the cap */
   int adaf_heat_first;
 
+  /*! If 1, the jet mass reservoir decays on the time-scale on which the
+   * accretion disk drains (tdyn / dynamical_time_factor); the decayed mass is
+   * not launched */
+  int jet_reservoir_decay;
+
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
    * share is always a MAD) */
@@ -1622,6 +1627,12 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
 
   bp->adaf_heat_first =
       parser_get_opt_param_int(params, "ObsidianAGN:adaf_heat_first", 0);
+  bp->jet_reservoir_decay =
+      parser_get_opt_param_int(params, "ObsidianAGN:jet_reservoir_decay", 0);
+  if (engine_rank == 0 && bp->jet_reservoir_decay)
+    message(
+        "The jet mass reservoir decays on the accretion disk time-scale "
+        "(tdyn / dynamical_time_factor)");
 
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);
