@@ -404,9 +404,7 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
     message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
 #endif
   message("Dust growth by accretion in the subgrid ISM: %s",
-          cooling->dust_growth_phase == 2
-              ? "in its molecular gas (fraction f_c f_H2 of each step)"
-          : cooling->dust_growth_phase == 1
+          cooling->dust_growth_phase == 1
               ? "in its cold phase (fraction f_c of each step), when colder "
                 "than the star-formation threshold temperature"
               : "everywhere, at the cold-phase density and temperature");
@@ -1377,32 +1375,17 @@ static void cooling_dust_bins_to_crackle(
  * @brief The fraction of a step the dust of a subgrid-ISM particle can grow by
  * accretion (KIARACooling:dust_growth_phase): 1 with setting 0; with 1 the
  * cold mass fraction f_c, if the cold phase is colder than the star-formation
- * threshold temperature (otherwise 0: warm gas, where accretion is slow); with
- * 2 the molecular fraction f_c f_H2, f_H2 being the H2 share of the hydrogen
- * of the cold phase (the species are cold-phase values in the subgrid ISM).
+ * threshold temperature (otherwise 0: warm gas, where accretion is slow).
  * Outside the subgrid ISM crackle does not grow dust.
  */
 static double cooling_dust_growth_weight(
-    const struct part *p, const struct xpart *xp,
-    const struct cooling_function_data *cooling) {
+    const struct part *p, const struct cooling_function_data *cooling) {
 
   if (cooling->dust_growth_phase == 0 || p->cooling_data.subgrid_temp == 0.f)
     return 1.;
   const double f_cold = fmin(fmax(p->cooling_data.subgrid_fcold, 0.f), 1.f);
-  if (cooling->dust_growth_phase == 1)
-    return p->cooling_data.subgrid_temp < cooling->dust_growth_cold_T ? f_cold
-                                                                       : 0.;
-#if COOLING_GRACKLE_MODE >= 2
-  const double hydrogen_fraction =
-      chemistry_get_metal_mass_fraction_for_cooling(p)[chemistry_element_H];
-  const double f_H2 =
-      hydrogen_fraction > 0.
-          ? fmin(fmax(xp->cooling_data.H2I_frac / hydrogen_fraction, 0.), 1.)
-          : 0.;
-  return f_cold * f_H2;
-#else
-  return f_cold;
-#endif
+  return p->cooling_data.subgrid_temp < cooling->dust_growth_cold_T ? f_cold
+                                                                     : 0.;
 }
 
 void cooling_copy_to_crackle(
@@ -1545,7 +1528,7 @@ void cooling_copy_to_crackle(
     gp->isrf_habing = isrf;
   else
     gp->isrf_habing = 0.;
-  gp->dust_growth_weight = cooling_dust_growth_weight(p, xp, cooling);
+  gp->dust_growth_weight = cooling_dust_growth_weight(p, cooling);
   if (chemistry->use_dust_evol) {
     gp->dust_density = dust_density;
     for (int i = 0; i < NUM_METAL_SPECIES_GRACKLE; i++) {

@@ -108,11 +108,9 @@ Accretion is thought to happen mostly in the cold neutral and molecular gas.
 ``KIARACooling:dust_growth_phase`` sets where the dust grows: 0 (default)
 everywhere in the subgrid ISM, as before; 1 only in the cold phase, for the
 cold mass fraction :math:`f_c` of each step, and only when the cold phase is
-colder than ``KIARAStarFormation:threshold_temperature_K``; 2 only in the
-molecular gas, for the fraction :math:`f_c f_{\rm H_2}` of each step, with
-:math:`f_{\rm H_2}` the H\ :sub:`2` share of the hydrogen of the cold
-phase. Both slow the growth in star-forming gas too, so
-``dust_growth_densref`` needs recalibrating.
+colder than ``KIARAStarFormation:threshold_temperature_K``. This slows the
+growth in star-forming gas too, so ``dust_growth_densref`` needs
+recalibrating.
 
 With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
 tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of

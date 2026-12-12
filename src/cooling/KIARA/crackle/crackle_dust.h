@@ -116,7 +116,7 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 
 	/* Dust growth: metals accreted from gas to dust; only allowed when in ISM. As in evolve_dust(), for grains of
 	 * radius a_eff */
-	/* With dust_growth_phase 1 or 2, only for the fraction of the step the dust spends in the cold (or molecular) gas */
+	/* With dust_growth_phase 1, only for the fraction of the step the dust spends in the cold gas */
 	if (ism_flag && gp->dust_growth_weight > 0.) {
 	    const double tau_ref = DUST_GROWTH_TAU_GYR * 1.e9 * sec_per_year / units->time_units;
 	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas) / gp->dust_growth_weight;

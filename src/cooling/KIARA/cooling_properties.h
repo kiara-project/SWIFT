@@ -262,8 +262,7 @@ struct cooling_function_data {
   /*! Where in the subgrid ISM dust grows by accretion: 0 = everywhere, at the
    * cold-phase density and temperature; 1 = in the cold phase only, for the
    * cold mass fraction f_c of each step, and only when the cold phase is
-   * colder than the star-formation threshold temperature; 2 = in the
-   * molecular gas only, for the molecular fraction f_c f_H2 of each step */
+   * colder than the star-formation threshold temperature */
   int dust_growth_phase;
 
   /*! For dust_growth_phase 1: the cold phase is cold below this temperature

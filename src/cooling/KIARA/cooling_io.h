@@ -677,12 +677,8 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
 
   cooling->dust_growth_phase = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_growth_phase", 0);
-  if (cooling->dust_growth_phase < 0 || cooling->dust_growth_phase > 2)
-    error("KIARACooling:dust_growth_phase must be 0, 1 or 2");
-#if COOLING_GRACKLE_MODE < 2
-  if (cooling->dust_growth_phase == 2)
-    error("KIARACooling:dust_growth_phase 2 needs H2 (COOLING_GRACKLE_MODE >= 2)");
-#endif
+  if (cooling->dust_growth_phase < 0 || cooling->dust_growth_phase > 1)
+    error("KIARACooling:dust_growth_phase must be 0 or 1");
   cooling->dust_growth_cold_T = parser_get_opt_param_double(
       parameter_file, "KIARAStarFormation:threshold_temperature_K", 1.e3) /
       units_cgs_conversion_factor(us, UNIT_CONV_TEMPERATURE);
