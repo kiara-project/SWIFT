@@ -225,6 +225,19 @@ which one depletion per particle cannot follow. Averaged growth also adds its
 mass mostly to the small grains, steepening the extinction curves of low-mass
 galaxies, where coagulation is slow.
 
+With ``dust_collision_phases: 4``, as 3, and the molecular fraction of the cold
+phase (the particle's H\ :sub:`2` mass over its hydrogen mass, at most
+:math:`f_c`) is spent in molecular clouds at the critical density, in pressure
+balance with the cold phase (at least ``SPH:minimal_temperature`` and the CMB),
+with the cold-phase Mach number; the lognormal covers the rest of the cold
+phase. Coagulation is thought to happen mostly in dense molecular clouds
+(Hirashita & Aoyama 2019), and at z = 0 the mass-weighted cold phase of MW-like
+galaxies is too diffuse (n\ :sub:`H` of a few tens cm\ :sup:`-3`) for it to
+keep up with accretion, which adds its mass to the small grains. Both the
+molecular fraction and the coagulation rate (which scales with the dust-to-gas
+ratio) rise with metallicity, so this coagulates the dust of metal-rich galaxies
+fastest. No new parameters.
+
 ``KIARACooling:dust_grain_velocity_model: 1`` replaces Li et al.'s velocities
 by those of Hirashita & Aoyama (2019, equation 18), for grains coupled to a
 Kolmogorov cascade whose largest eddies move at Mach number :math:`M`:

@@ -611,16 +611,18 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   cooling->dust_collision_phases = parser_get_opt_param_int(
       parameter_file, "KIARACooling:dust_collision_phases", 0);
   if (cooling->dust_collision_phases != 0 &&
-      cooling->dust_collision_phases != 1 && cooling->dust_collision_phases != 3)
-    error("KIARACooling:dust_collision_phases must be 0, 1 or 3");
+      cooling->dust_collision_phases != 1 &&
+      cooling->dust_collision_phases != 3 &&
+      cooling->dust_collision_phases != 4)
+    error("KIARACooling:dust_collision_phases must be 0, 1, 3 or 4");
 #if KIARA_DUST_N_BINS == 0
-  if (cooling->dust_collision_phases == 3)
-    error("KIARACooling:dust_collision_phases 3 needs the dust size bins");
+  if (cooling->dust_collision_phases >= 3)
+    error("KIARACooling:dust_collision_phases 3 and 4 need the dust size bins");
 #endif
-  /* The top of the lognormal of dust_collision_phases 3 is the star-forming
-   * gas of the lognormal star formation: its critical density (rho / m_H, as
-   * there)
-   * and the characteristic density 10^-1.5 Msun/pc^3 of Wada & Norman (2007) */
+  /* The top of the lognormal of dust_collision_phases 3 and 4 is the
+   * star-forming gas of the lognormal star formation: its critical density (rho
+   * / m_H, as there) and the characteristic density 10^-1.5 Msun/pc^3 of Wada &
+   * Norman (2007) */
   cooling->dust_dense_cloud_density =
       parser_get_opt_param_double(
           parameter_file, "KIARAStarFormation:lognormal_critical_density",

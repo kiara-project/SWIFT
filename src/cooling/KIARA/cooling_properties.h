@@ -205,23 +205,25 @@ struct cooling_function_data {
    * only, 1 = the cold phase for the cold mass fraction of each step and the
    * warm phase for the rest, 3 = as 1, with the collisions of the cold phase
    * averaged over the Wada & Norman (2007) lognormal of the lognormal star
-   * formation, the mass above the critical density at the critical density */
+   * formation, the mass above the critical density at the critical density,
+   * 4 = as 3, with the molecular fraction of the cold phase in clouds at the
+   * critical density */
   int dust_collision_phases;
 
 #if KIARA_DUST_N_BINS > 0
-  /*! For dust_collision_phases 3: the collision operators averaged over the
-   * lognormal, tabulated at start-up (not written to restart files) */
+  /*! For dust_collision_phases 3 and 4: the collision operators averaged over
+   * the lognormal, tabulated at start-up (not written to restart files) */
   struct kiara_dust_lognormal_table dust_lognormal_table;
 #endif
 
-  /*! For dust_collision_phases 3: the critical density of the lognormal star
-   * formation (KIARAStarFormation:lognormal_critical_density) and the
+  /*! For dust_collision_phases 3 and 4: the critical density of the lognormal
+   * star formation (KIARAStarFormation:lognormal_critical_density) and the
    * characteristic density of the lognormal (Wada & Norman 2007, Table 1),
    * physical, internal units */
   double dust_dense_cloud_density;
   double dust_lognormal_rho0;
 
-  /*! For dust_collision_phases 3: lowest temperature in the lognormal
+  /*! For dust_collision_phases 3 and 4: lowest temperature in the lognormal
    * (SPH:minimal_temperature), internal units */
   double dust_dense_cloud_T_min;
 
