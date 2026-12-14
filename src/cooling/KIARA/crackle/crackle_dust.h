@@ -151,9 +151,14 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	    const double rhogas = gp->density - gp->dust_density;
 	    const double Ms100 = 6800.0*chemistry->sne_coeff*(100.0/chemistry->sne_shockspeed)*(100.0/chemistry->sne_shockspeed) * SolarMass / mass_unit;
 	    const double f_shocked = min((Ms100 * gp->SNe_density) / rhogas, 1.);
-	    const double f_lost = min(f_shocked * chemistry->dust_destruction_eff, 1.);
-	    const double scale = cbrt(1. - f_lost);
+	    /* The carbonaceous dust can have its own efficiency: amorphous carbon is destroyed ~3x more efficiently
+	     * than silicates in 100 km/s shocks (Bocchio et al. 2014) */
+	    const double eff_carbon = chemistry->dust_destruction_eff_carbon > 0. ? chemistry->dust_destruction_eff_carbon
+	                                                                            : chemistry->dust_destruction_eff;
 	    for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++) {
+		const double eff = mat == kiara_dust_carbonaceous ? eff_carbon : chemistry->dust_destruction_eff;
+		const double f_lost = min(f_shocked * eff, 1.);
+		const double scale = cbrt(1. - f_lost);
 		if (chemistry->dust_shock_destruction_model == 1)
 		    kiara_dust_shock_destruction_ha19(radius, after[mat], f_lost, out);
 		else

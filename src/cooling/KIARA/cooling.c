@@ -387,6 +387,10 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
           cooling->dust_shock_destruction_model == 1
               ? "size-dependent, Hirashita & Aoyama (2019, Eq. 10)"
               : "the same mass fraction of every grain");
+  if (cooling->dust_destruction_eff_carbon != cooling->dust_destruction_eff)
+    message("Dust SN shock destruction efficiency: %g (carbon), %g (silicate)",
+            cooling->dust_destruction_eff_carbon,
+            cooling->dust_destruction_eff);
   if (cooling->dust_aromatisation_time_Myr > 0.)
     message(
         "Carbon dust aromatisation by UV: %g Myr at G0 = 1; ISM reversion at "
@@ -3750,12 +3754,15 @@ void cooling_set_crackle_dust_parameters(
     chemistry->dust_aromatic_Z_threshold = cooling->dust_aromatic_Z_threshold;
     chemistry->dust_carbon_growth_Z_threshold =
         cooling->dust_carbon_growth_Z_threshold;
+    chemistry->dust_destruction_eff_carbon =
+        cooling->dust_destruction_eff_carbon;
 #else
     chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
     chemistry->dust_aromatic_balance_G0 = 0.;
     chemistry->dust_aromatic_Z_threshold = 0.;
     chemistry->dust_carbon_growth_Z_threshold = 0.;
+    chemistry->dust_destruction_eff_carbon = cooling->dust_destruction_eff;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;

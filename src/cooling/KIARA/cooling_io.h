@@ -87,6 +87,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_grain_velocity_mach_warm);
   io_write_attribute_i(h_grp, "KIARA dust shock destruction model",
                        cooling->dust_shock_destruction_model);
+  io_write_attribute_d(h_grp, "KIARA dust carbon destruction efficiency",
+                       cooling->dust_destruction_eff_carbon);
   io_write_attribute_d(h_grp, "KIARA dust aromatisation time at G0=1 [Myr]",
                        cooling->dust_aromatisation_time_Myr);
   io_write_attribute_d(h_grp, "KIARA dust aromatic balance G0",
@@ -662,6 +664,15 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   if (cooling->dust_shock_destruction_model != 0 &&
       cooling->dust_shock_destruction_model != 1)
     error("KIARACooling:dust_shock_destruction_model must be 0 or 1");
+  cooling->dust_destruction_eff_carbon = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_destruction_eff_carbon",
+      cooling->dust_destruction_eff);
+  /* crackle reads 0 as dust_destruction_eff */
+  if (!(cooling->dust_destruction_eff_carbon > 0. ||
+        cooling->dust_destruction_eff_carbon ==
+            cooling->dust_destruction_eff) ||
+      !isfinite(cooling->dust_destruction_eff_carbon))
+    error("KIARACooling:dust_destruction_eff_carbon must be positive");
   cooling->dust_aromatisation_time_Myr = parser_get_opt_param_double(
       parameter_file, "KIARACooling:dust_aromatisation_time_Myr", 0.);
   if (!(cooling->dust_aromatisation_time_Myr >= 0.) ||

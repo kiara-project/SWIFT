@@ -245,6 +245,10 @@ struct cooling_function_data {
    */
   int dust_shock_destruction_model;
 
+  /*! SN shock destruction efficiency of the carbonaceous dust (size bins;
+   * dust_destruction_eff by default) */
+  double dust_destruction_eff_carbon;
+
   /*! UV aromatisation time of carbonaceous dust at G0 = 1 (Myr); 0 = no
    * tracking (all carbon dust aromatic) */
   double dust_aromatisation_time_Myr;

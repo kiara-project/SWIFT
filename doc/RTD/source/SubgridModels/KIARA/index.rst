@@ -97,6 +97,11 @@ the same rate, which crackle's rates give for 0.1 micron grains:
   destruction and regrowth by accretion (which adds the same ``da`` to every
   grain) moves the dust from large to small grains; the size-dependent loss
   works the other way and needs shattering to balance it.
+  ``KIARACooling:dust_destruction_eff_carbon`` (default
+  ``dust_destruction_eff``) sets a separate efficiency for the carbonaceous
+  dust: amorphous carbon grains are destroyed about three times more
+  efficiently than silicates in 100 km/s shocks, and survive about five times
+  less long (Bocchio et al. 2014).
 
 In the subgrid ISM, crackle grows dust at the density and temperature of the
 cold phase, for the cold mass fraction :math:`f_c` of each step, and only when

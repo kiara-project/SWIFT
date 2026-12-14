@@ -207,6 +207,7 @@ typedef struct
   double dust_aromatisation_time_Myr; // size bins: UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked
   double dust_aromatic_balance_G0; // size bins: G* of the ISM reversion of aromatic carbon (rate G*/tau); f -> G0/(G0+G*); 0 = none
   double dust_aromatic_Z_threshold; // size bins: Z_c (solar units) of the aromatic suppression S = 1/(1+(Z_c/Z)^4); 0 = none
+  double dust_destruction_eff_carbon; // size bins: SN shock destruction efficiency of the carbon dust; 0 = dust_destruction_eff
   double dust_carbon_growth_Z_threshold; // size bins: Z_c (solar units) of the carbon growth suppression 1/(1+(Z_c/Z)^4); 0 = none
   double sne_coeff;
   double sne_shockspeed;
