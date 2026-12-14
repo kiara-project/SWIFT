@@ -229,7 +229,10 @@ struct bpart {
    * rules. The swallow loop runs before this step's ADAF energy is computed,
    * so it uses the previous step's energy (fb_adaf_E_step), and E_avail
    * counts the same energies. Energy on jet particles is not given (as in
-   * the feedback loop), so it shows up only in E_avail. */
+   * the feedback loop), so it shows up only in E_avail. With
+   * adaf_energy_reservoir, the energy offered but kept in the reservoir is
+   * taken out of the lost columns, so they hold only the energy that left
+   * the reservoir and did not reach the gas. */
   double fb_adaf_E_avail;
   double fb_adaf_E_kick;
   double fb_adaf_E_heat;
@@ -255,6 +258,14 @@ struct bpart {
    * cumulative ADAF energy that decayed out of the reservoir (diagnostics) */
   double fb_adaf_E_new_step;
   double fb_adaf_E_decayed;
+
+  /*! With adaf_energy_reservoir: the energy offered in the last step that
+   * stayed in the reservoir, and the lost columns before this step's swallow
+   * loop (diagnostics: the swallow loop counts the whole offer, so the kept
+   * part is taken out of what it adds to the lost columns) */
+  double fb_adaf_E_kept_step;
+  double fb_adaf_E_lost_vcap_start;
+  double fb_adaf_E_lost_Tcap_start;
 
   /*! sum(mi * wi) weights for adaf heating */
   float adaf_wt_sum;

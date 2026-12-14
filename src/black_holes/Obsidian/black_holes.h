@@ -787,6 +787,9 @@ black_holes_reset_feedback_accounting(struct bpart *bp) {
   bp->fb_adaf_E_step = 0.;
   bp->fb_adaf_E_new_step = 0.;
   bp->fb_adaf_E_decayed = 0.;
+  bp->fb_adaf_E_kept_step = 0.;
+  bp->fb_adaf_E_lost_vcap_start = 0.;
+  bp->fb_adaf_E_lost_Tcap_start = 0.;
   bp->fb_jet_E_kick = 0.;
   bp->fb_jet_E_heat = 0.;
   bp->fb_jet_M_kick = 0.;
@@ -966,6 +969,8 @@ __attribute__((always_inline)) INLINE static void black_holes_init_bpart(
   bp->fb_sel_wt_sum = 0.f;
   bp->kernel_max_potential = -FLT_MAX;
   bp->adaf_capacity = 0.f;
+  bp->fb_adaf_E_lost_vcap_start = bp->fb_adaf_E_lost_vcap;
+  bp->fb_adaf_E_lost_Tcap_start = bp->fb_adaf_E_lost_Tcap;
 
   /* update the reservoir */
   bp->jet_mass_reservoir -= bp->jet_mass_kicked_this_step;
@@ -1415,6 +1420,9 @@ __attribute__((always_inline)) INLINE static void black_holes_swallow_bpart(
   bpi->fb_adaf_E_heat += bpj->fb_adaf_E_heat;
   bpi->fb_adaf_E_lost_vcap += bpj->fb_adaf_E_lost_vcap;
   bpi->fb_adaf_E_lost_Tcap += bpj->fb_adaf_E_lost_Tcap;
+  bpi->fb_adaf_E_lost_vcap_start += bpj->fb_adaf_E_lost_vcap;
+  bpi->fb_adaf_E_lost_Tcap_start += bpj->fb_adaf_E_lost_Tcap;
+  bpi->fb_adaf_E_new_step += bpj->fb_adaf_E_new_step;
   bpi->fb_jet_E += bpj->fb_jet_E;
   bpi->fb_adaf_M_kick += bpj->fb_adaf_M_kick;
   bpi->fb_adaf_M_heat += bpj->fb_adaf_M_heat;
@@ -1649,8 +1657,22 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
    * offered, fb_adaf_E_step, also includes the reservoir) */
   bp->fb_adaf_E_avail += props->adaf_energy_reservoir ? bp->fb_adaf_E_new_step
                                                       : bp->fb_adaf_E_step;
+
+  /* The swallow loop counted all of the energy offered that the gas could
+   * not take as lost; the part kept in the reservoir was not lost. Take it
+   * out of what this step's swallow loop added (heating cap first). */
+  if (bp->fb_adaf_E_kept_step > 0.) {
+    const double dT = bp->fb_adaf_E_lost_Tcap - bp->fb_adaf_E_lost_Tcap_start;
+    const double dv = bp->fb_adaf_E_lost_vcap - bp->fb_adaf_E_lost_vcap_start;
+    double kept = bp->fb_adaf_E_kept_step;
+    const double cut_T = fmin(kept, fmax(dT, 0.));
+    bp->fb_adaf_E_lost_Tcap -= cut_T;
+    kept -= cut_T;
+    bp->fb_adaf_E_lost_vcap -= fmin(kept, fmax(dv, 0.));
+  }
   bp->fb_adaf_E_step = 0.;
   bp->fb_adaf_E_new_step = 0.;
+  bp->fb_adaf_E_kept_step = 0.;
 
   if (dt == 0. || bp->rho_gas == 0. || bp->h == 0.) return;
 
@@ -2208,6 +2230,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
         bp->adaf_energy_to_dump = E_offer;
         bp->adaf_energy_reservoir =
             E_offer - fmin(E_offer, (double)bp->adaf_capacity);
+        bp->fb_adaf_E_kept_step = bp->adaf_energy_reservoir;
       } else {
         bp->adaf_energy_to_dump = E_new;
       }
