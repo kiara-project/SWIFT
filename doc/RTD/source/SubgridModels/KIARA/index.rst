@@ -273,6 +273,13 @@ clouds. (The Hirashita & Yan 2009 sticking threshold that Li et al. adopt,
 0.003 to 0.03 km/s, is far below the cold-phase grain velocities of 0.03 to
 0.3 km/s, so that almost no grains would coagulate.)
 
+``KIARACooling:dust_coagulation_boost`` (default 1) multiplies the coagulation
+rate in every phase. In this scheme grains coagulate only with grains of the
+same material and of a different size bin, which leaves out carbon-silicate
+and same-size collisions; superparticle models with one radius per particle
+calibrate their coagulation up by a much larger factor (x22 in CosmicGrain,
+Huscher & Finlator 2026).
+
 Transport
 ---------
 

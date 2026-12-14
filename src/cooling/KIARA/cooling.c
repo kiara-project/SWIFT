@@ -363,6 +363,9 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
       "velocity dispersion)",
       cooling->dust_coagulation, cooling->dust_shattering,
       cooling->dust_grain_density, cooling->dust_collision_velocity_cap);
+  if (cooling->dust_coagulation && cooling->dust_coagulation_boost != 1.)
+    message("Dust coagulation rate multiplied by %g",
+            cooling->dust_coagulation_boost);
   message("Dust grain collisions in %s, grain velocities from %s",
           cooling->dust_collision_phases == 4
               ? "the warm phase, the molecular fraction of the cold phase in "
@@ -2403,7 +2406,8 @@ static void cooling_init_dust_lognormal(
       &cooling->dust_lognormal_table, &grid, cooling->dust_grain_density,
       cooling->dust_dense_cloud_density / cooling->dust_lognormal_rho0,
       KIARA_DUST_LOGNORMAL_RHO0_CGS, cooling->dust_dense_cloud_T_min,
-      cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold);
+      cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold,
+      cooling->dust_coagulation_boost);
   if (engine_rank == 0)
     message("Tabulated the lognormal-averaged dust collisions in %.3f %s.",
             clocks_from_ticks(getticks() - tic), clocks_getunit());
@@ -2459,10 +2463,13 @@ static void cooling_dust_collisions_in_phase(
     /* Collision kernels and products; where both apply to a pair (never,
      * with the default thresholds) the products are rate-weighted */
     const enum kiara_dust_material material = (enum kiara_dust_material)m;
-    if (cooling->dust_coagulation)
+    if (cooling->dust_coagulation) {
       kiara_dust_coagulation_operator_init(
           &op, grid, cooling->dust_grain_density, material, velocity);
-    else
+      for (int i = 0; i < KIARA_DUST_N_BINS; i++)
+        for (int j = i; j < KIARA_DUST_N_BINS; j++)
+          op.kernel[i][j] *= cooling->dust_coagulation_boost;
+    } else
       memset(&op, 0, sizeof(op));
     if (cooling->dust_shattering) {
       kiara_dust_shattering_operator_init(

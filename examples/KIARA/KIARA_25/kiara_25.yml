@@ -190,6 +190,7 @@ KIARACooling:
   dust_grain_size_max_micron:   1.0                     # largest radius (micron); log-spaced in between
   dust_initial_source:          SNII                    # size spectrum of dust without a size history (SNII or AGB)
   dust_coagulation:             1                       # grain-grain coagulation between the size bins
+  dust_coagulation_boost:       1                       # factor on the coagulation rate
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)

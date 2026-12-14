@@ -194,6 +194,9 @@ struct cooling_function_data {
   int dust_coagulation;
   int dust_shattering;
 
+  /*! Factor on the coagulation rate (1 = none) */
+  double dust_coagulation_boost;
+
   /*! Material density of the grains, for the collisions (g/cm^3) */
   double dust_grain_density;
 
