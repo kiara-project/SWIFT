@@ -120,10 +120,22 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	if (ism_flag && gp->dust_growth_weight > 0.) {
 	    const double tau_ref = DUST_GROWTH_TAU_GYR * 1.e9 * sec_per_year / units->time_units;
 	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas) / gp->dust_growth_weight;
+	    /* Below the metallicity Z_c carbon grows more slowly, by S = 1 / (1 + (Z_c / Z)^4): in metal-poor, weakly
+	     * shielded clouds the accreted carbon mantles are photo-processed and eroded rather than retained (the
+	     * carbon-poor, silicate-dominated dust of the SMC; Weingartner & Draine 2001, Jones et al. 2013). Z counts
+	     * gas and dust metals. */
+	    double carbon_growth_factor = 1.;
+	    if (chemistry->dust_carbon_growth_Z_threshold > 0.) {
+		const double metallicity = (gp->metal_density + gp->dust_density) /
+		                           (gp->density * chemistry->SolarMetalFractionByMass);
+		const double ratio = chemistry->dust_carbon_growth_Z_threshold / fmax(metallicity, tiny);
+		carbon_growth_factor = 1. / (1. + ratio * ratio * ratio * ratio);
+	    }
 	    for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++){
 		const double rhomet = gp->gas_metalDensity[k] + gp->dust_metalDensity[k];
-		const double tau_accr = tau_accr0 * chemistry->SolarAbundances[k] * gp->density / (gp->gas_metalDensity[k]+tiny)
-		                        * (a_eff[crackle_dust_material(k)] / a_ref);
+		double tau_accr = tau_accr0 * chemistry->SolarAbundances[k] * gp->density / (gp->gas_metalDensity[k]+tiny)
+		                  * (a_eff[crackle_dust_material(k)] / a_ref);
+		if (crackle_dust_material(k) == kiara_dust_carbonaceous) tau_accr /= fmax(carbon_growth_factor, tiny);
 		drho_grow[k] = min((gp->gas_metalDensity[k] / rhomet) * (gp->dust_metalDensity[k]/tau_accr) * dtit, DUST_FRAC_CAP * gp->gas_metalDensity[k]);
 	    }
 	}

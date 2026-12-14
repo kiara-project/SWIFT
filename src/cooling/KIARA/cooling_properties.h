@@ -253,6 +253,10 @@ struct cooling_function_data {
   /*! Metallicity (solar units) below which the aromatic share is suppressed,
    * f -> S(Z) G0 / (G0 + G*) with S = 1 / (1 + (Z_c / Z)^4); 0 = none */
   double dust_aromatic_Z_threshold;
+
+  /*! Metallicity (solar units) below which carbon dust growth by accretion
+   * is suppressed, by S = 1 / (1 + (Z_c / Z)^4); 0 = none */
+  double dust_carbon_growth_Z_threshold;
 #endif
 
   /*! Dust grows by accretion in the subgrid ISM only in the cold phase, for

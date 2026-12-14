@@ -108,6 +108,16 @@ star-formation threshold; growing dust there (as crackle did before) put most
 of the dust of MW-like galaxies at z = 0 in this warm gas, with little
 coagulation to balance the small grains that growth makes.
 
+``KIARACooling:dust_carbon_growth_Z_threshold`` (:math:`Z_c` in solar units,
+default 0 for none) slows the accretion growth of carbon dust in metal-poor
+gas by :math:`S = 1/(1 + (Z_c/Z)^4)`, with :math:`Z` the gas and dust
+metallicity; silicate growth is unchanged. In weakly shielded, metal-poor
+clouds the accreted carbon mantles are thought to be photo-processed and
+eroded rather than kept (Jones et al. 2013), and the dust of the SMC is
+carbon-poor and silicate-dominated (Weingartner & Draine 2001). Without it,
+the carbon share of the dust rises towards low metallicity, which makes the
+extinction curves of SMC-mass galaxies the flattest instead of the steepest.
+
 With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
 tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of
 the 2175 A extinction bump (snapshot field ``DustAromaticFractions``). Carbon

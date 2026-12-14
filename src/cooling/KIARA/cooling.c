@@ -398,6 +398,11 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
         cooling->dust_aromatic_Z_threshold);
   if (!(cooling->dust_aromatisation_time_Myr > 0.))
     message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
+  if (cooling->dust_carbon_growth_Z_threshold > 0.)
+    message(
+        "Carbon dust growth suppressed below Z_c = %g Zsun: accretion rate "
+        "times S = 1 / (1 + (Z_c / Z)^4)",
+        cooling->dust_carbon_growth_Z_threshold);
 #endif
   message(
       "Dust growth by accretion in the subgrid ISM: in its cold phase "
@@ -3736,11 +3741,14 @@ void cooling_set_crackle_dust_parameters(
         cooling->dust_aromatisation_time_Myr;
     chemistry->dust_aromatic_balance_G0 = cooling->dust_aromatic_balance_G0;
     chemistry->dust_aromatic_Z_threshold = cooling->dust_aromatic_Z_threshold;
+    chemistry->dust_carbon_growth_Z_threshold =
+        cooling->dust_carbon_growth_Z_threshold;
 #else
     chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
     chemistry->dust_aromatic_balance_G0 = 0.;
     chemistry->dust_aromatic_Z_threshold = 0.;
+    chemistry->dust_carbon_growth_Z_threshold = 0.;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;
