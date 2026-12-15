@@ -84,6 +84,34 @@ AGB stars dominate the carbon dust at low metallicity (chem5 at Z = 0.001:
 about 80% of the stellar carbon dust), so ``dust_AGB_carbon_efficiency`` sets
 the carbon share of low-metallicity dust.
 
+Carbon yields
+-------------
+
+The chem5 yields make C/O fall with metallicity, while the observed C/O of HII
+regions and stars rises from about a third solar at low metallicity to solar
+(e.g. Nicholls et al. 2017). For a single stellar population the net C/O
+(log, by number) is -0.43, -0.52, -0.50 and -0.51 at Z = 0.001, 0.004, 0.008
+and 0.02: at low metallicity the AGB stars of 1.25-3 Msun, with strong third
+dredge-up, give most of the carbon (78% at Z = 0.001), while the
+non-rotating supernova yields of the massive stars have little carbon at all
+metallicities (C/O of -1.1 at Z = 0.001 to -0.6 at 0.02). Two options change
+the carbon yields, taking the extra carbon from the net hydrogen yield so the
+ejected masses are unchanged:
+
+- ``KIARAFeedback:AGB_carbon_reference_Z`` (default 0, off): the stars of at
+  most 10 Msun use the carbon yields of the table at this metallicity (one of
+  0.001, 0.004, 0.008, 0.02, 0.05) at every metallicity. The AGB yield sets
+  agree best near Z = 0.008 (Ventura et al. 2013) and differ by about a factor
+  of 3 at low metallicity. With 0.008 the single-population C/O becomes -0.74,
+  -0.60, -0.50 and -0.35, close to the observed relation.
+- ``KIARAFeedback:SNII_carbon_factor`` (default 1): multiplies the carbon
+  yields of the massive stars (at least 13 Msun) at Z of at least 0.02, falling
+  log-linearly to 1 at Z = 0.008, for the metallicity-dependent carbon of
+  massive-star winds that the supernova yields leave out (the rotating models
+  of Limongi & Chieffi 2018 give about twice the carbon at solar metallicity).
+  With 1.3 and ``AGB_carbon_reference_Z`` 0.008 the single-population C/O at
+  Z = 0.02 is about -0.27.
+
 Evolution in crackle
 --------------------
 

@@ -456,6 +456,14 @@ struct feedback_props {
 
   /*! chem5 metal yield multiplier */
   float metal_yield_multiplier;
+
+  /*! Metallicity of the chem5 table whose carbon yields the stars of at most
+   * 10 Msun (AGB and super-AGB) use at every metallicity (0 = their own) */
+  double AGB_carbon_reference_Z;
+
+  /*! Factor on the carbon yields of the massive stars (SNII/HN) at Z >= 0.02,
+   * falling log-linearly to 1 at Z = 0.008 (1 = none) */
+  double SNII_carbon_factor;
 };
 
 void feedback_props_init(struct feedback_props *fp,
