@@ -71,6 +71,19 @@ The source parameters are ``KIARAFeedback:dust_SNII_a0_micron`` (0.1),
 masses and subsequent size distributions remain independent. The 100 Myr
 stellar-age split between the SNII and AGB channels is an approximation.
 
+The mass that condenses is set by the efficiencies
+``KIARAFeedback:dust_SNII_carbon_efficiency`` (0.15),
+``dust_SNII_silicate_efficiency`` (0.15), ``dust_AGB_carbon_efficiency`` (0.2)
+and ``dust_AGB_silicate_efficiency`` (0.2), the Simba (Li et al. 2019) values;
+``dust_boost_factor`` multiplies both SNII efficiencies. SNII ejecta condense
+each element with its material's efficiency. AGB ejecta (C/O > 1 by number,
+tested on the ejecta including the unprocessed envelope with the star's own
+metals) condense only the excess carbon, C - 0.75 O, with the carbon
+efficiency; O-rich AGB ejecta condense only the silicate elements. Carbon-rich
+AGB stars dominate the carbon dust at low metallicity (chem5 at Z = 0.001:
+about 80% of the stellar carbon dust), so ``dust_AGB_carbon_efficiency`` sets
+the carbon share of low-metallicity dust.
+
 Evolution in crackle
 --------------------
 
