@@ -364,8 +364,11 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
       cooling->dust_coagulation, cooling->dust_shattering,
       cooling->dust_grain_density, cooling->dust_collision_velocity_cap);
   if (cooling->dust_coagulation && cooling->dust_coagulation_boost != 1.)
-    message("Dust coagulation rate multiplied by %g",
-            cooling->dust_coagulation_boost);
+    message("Dust coagulation rate multiplied by %g%s",
+            cooling->dust_coagulation_boost,
+            cooling->dust_coagulation_boost_molecular
+                ? " in the molecular clouds only"
+                : "");
   message("Dust grain collisions in %s, grain velocities from %s",
           cooling->dust_collision_phases == 4
               ? "the warm phase, the molecular fraction of the cold phase in "
@@ -2411,7 +2414,9 @@ static void cooling_init_dust_lognormal(
       cooling->dust_dense_cloud_density / cooling->dust_lognormal_rho0,
       KIARA_DUST_LOGNORMAL_RHO0_CGS, cooling->dust_dense_cloud_T_min,
       cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold,
-      cooling->dust_coagulation_boost);
+      cooling->dust_coagulation_boost_molecular
+          ? 1.
+          : cooling->dust_coagulation_boost);
   if (engine_rank == 0)
     message("Tabulated the lognormal-averaged dust collisions in %.3f %s.",
             clocks_from_ticks(getticks() - tic), clocks_getunit());
@@ -2424,7 +2429,8 @@ static void cooling_dust_collisions_in_phase(
     float rows[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS], const double rho_cgs,
     const double c_s, const double n_H, const double temperature,
     const double mach, const double dust_to_gas, const double sigma_max,
-    const double dt_s, uint64_t *rng_state, const struct part *restrict p) {
+    const double coagulation_boost, const double dt_s, uint64_t *rng_state,
+    const struct part *restrict p) {
 
   /* Velocity dispersion of the grains in each bin (cm/s), at most the cap
    * times the velocity dispersion of the gas across the kernel: the grains
@@ -2472,7 +2478,7 @@ static void cooling_dust_collisions_in_phase(
           &op, grid, cooling->dust_grain_density, material, velocity);
       for (int i = 0; i < KIARA_DUST_N_BINS; i++)
         for (int j = i; j < KIARA_DUST_N_BINS; j++)
-          op.kernel[i][j] *= cooling->dust_coagulation_boost;
+          op.kernel[i][j] *= coagulation_boost;
     } else
       memset(&op, 0, sizeof(op));
     if (cooling->dust_shattering) {
@@ -2567,6 +2573,8 @@ static void cooling_dust_collisions(
   /* dust_collision_phases 3 and 4: the cold phase (phase 0) is averaged over
    * the lognormal */
   int cold_lognormal = 0;
+  /* dust_collision_phases 4: the index of the molecular-cloud phase */
+  int molecular_phase = -1;
   if (p->cooling_data.subgrid_temp > 0.f &&
       p->cooling_data.subgrid_fcold > 1.e-6f) {
     /* The cold clouds of star-forming gas */
@@ -2626,6 +2634,7 @@ static void cooling_dust_collisions(
         phase_mach[n_phases] = cooling->dust_grain_velocity_mach_cold;
         phase_time[n_phases] = f_mol;
         phase_time[0] = f_cold - f_mol;
+        molecular_phase = n_phases;
         n_phases++;
       }
     }
@@ -2721,10 +2730,16 @@ static void cooling_dust_collisions(
       continue;
     }
 #endif
-    cooling_dust_collisions_in_phase(cooling, &grid, rows, rho_cgs[k], c_s[k],
-                                     n_H[k], T_cgs[k], phase_mach[k],
-                                     dust / mass_p, sigma_max,
-                                     dt_s * phase_time[k], &rng_state, p);
+    /* With KIARACooling:dust_coagulation_boost_molecular, the boost only in
+     * the molecular clouds */
+    const double coagulation_boost =
+        (!cooling->dust_coagulation_boost_molecular || k == molecular_phase)
+            ? cooling->dust_coagulation_boost
+            : 1.;
+    cooling_dust_collisions_in_phase(
+        cooling, &grid, rows, rho_cgs[k], c_s[k], n_H[k], T_cgs[k],
+        phase_mach[k], dust / mass_p, sigma_max, coagulation_boost,
+        dt_s * phase_time[k], &rng_state, p);
   }
 
   for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)

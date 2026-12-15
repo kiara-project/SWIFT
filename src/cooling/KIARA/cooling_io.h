@@ -71,6 +71,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_coagulation);
   io_write_attribute_d(h_grp, "KIARA dust coagulation boost",
                        cooling->dust_coagulation_boost);
+  io_write_attribute_i(h_grp, "KIARA dust coagulation boost molecular only",
+                       cooling->dust_coagulation_boost_molecular);
   io_write_attribute_i(h_grp, "KIARA dust shattering",
                        cooling->dust_shattering);
   io_write_attribute_d(h_grp, "KIARA dust grain density [g/cm^3]",
@@ -630,6 +632,24 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
 #if KIARA_DUST_N_BINS == 0
   if (cooling->dust_collision_phases >= 3)
     error("KIARACooling:dust_collision_phases 3 and 4 need the dust size bins");
+#endif
+  /* The coagulation boost only in the molecular clouds of
+   * dust_collision_phases 4 */
+  cooling->dust_coagulation_boost_molecular = parser_get_opt_param_int(
+      parameter_file, "KIARACooling:dust_coagulation_boost_molecular", 0);
+  if (cooling->dust_coagulation_boost_molecular != 0 &&
+      cooling->dust_coagulation_boost_molecular != 1)
+    error("KIARACooling:dust_coagulation_boost_molecular must be 0 or 1");
+  if (cooling->dust_coagulation_boost_molecular &&
+      cooling->dust_collision_phases != 4)
+    error(
+        "KIARACooling:dust_coagulation_boost_molecular needs "
+        "KIARACooling:dust_collision_phases 4");
+#if COOLING_GRACKLE_MODE < 2
+  if (cooling->dust_coagulation_boost_molecular)
+    error(
+        "KIARACooling:dust_coagulation_boost_molecular needs H2 "
+        "(COOLING_GRACKLE_MODE >= 2)");
 #endif
   /* The top of the lognormal of dust_collision_phases 3 and 4 is the
    * star-forming gas of the lognormal star formation: its critical density (rho

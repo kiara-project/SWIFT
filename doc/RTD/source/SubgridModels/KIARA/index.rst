@@ -283,7 +283,10 @@ rate in every phase. In this scheme grains coagulate only with grains of the
 same material and of a different size bin, which leaves out carbon-silicate
 and same-size collisions; superparticle models with one radius per particle
 calibrate their coagulation up by a much larger factor (x22 in CosmicGrain,
-Huscher & Finlator 2026).
+Huscher & Finlator 2026). With ``KIARACooling:dust_coagulation_boost_molecular``
+1 (default 0; needs ``dust_collision_phases`` 4) the factor applies only in the
+molecular clouds, so that faster coagulation follows the molecular fraction,
+which is low in metal-poor dwarfs.
 
 Transport
 ---------

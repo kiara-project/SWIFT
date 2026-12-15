@@ -197,6 +197,10 @@ struct cooling_function_data {
   /*! Factor on the coagulation rate (1 = none) */
   double dust_coagulation_boost;
 
+  /*! Apply the coagulation factor only in the molecular clouds of
+   * dust_collision_phases 4 (0 = everywhere) */
+  int dust_coagulation_boost_molecular;
+
   /*! Material density of the grains, for the collisions (g/cm^3) */
   double dust_grain_density;
 
