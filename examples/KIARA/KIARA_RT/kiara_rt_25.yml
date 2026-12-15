@@ -310,6 +310,7 @@ ObsidianAGN:
   jet_velocity_km_s:                    5000.         # Jet velocity. If jet_velocity_cold set, then speed at f_gas = 0
   jet_velocity_cold_km_s:               2000.         # speed at f_gas = 1 (0 = off)
   jet_subgrid_velocity_km_s:            100000.          # Subgrid jet velocity in km/s, sets the small-scale mass loading.
+  adaf_f_accretion_max:                 1.              # upper limit to the ADAF f_accretion (1 = none); low-spin BHs keep most of their inflow
   jet_launch_dir:                       4               # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards
   jet_minimum_reservoir_mass_Msun:      2 mgas        # Mass that must build up in the jet reservoir before the jet releases energy, ~2 particle masses (Msun, or '<x> mgas'; 3.6e7 Msun at the calibration resolution)
   jet_reservoir_decay:                  0             # decay of the jet mass reservoir (decayed mass not launched): 0 = none, 1 = on the accretion time-scale (t_dyn / dynamical_time_factor), 2 = on the feedback time-scale

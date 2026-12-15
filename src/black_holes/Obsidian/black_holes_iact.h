@@ -312,6 +312,14 @@ __attribute__((always_inline)) INLINE static int black_hole_gas_hot_or_cold(
   if (pj->decoupled || pj->feedback_data.cooling_shutoff_delay_time > 0.f)
     return 0;
 
+  /* Ignore gas of another galaxy (a satellite's ISM passing through the
+   * kernel), which can be neither swallowed nor receive the BH's feedback
+   * (black_hole_gas_is_eligible()). Gas in no galaxy (most hot and diffuse
+   * gas is not linked by the galaxy FoF) is still accreted. */
+  if (pj->galaxy_data.stellar_mass > 0.f &&
+      pj->galaxy_data.stellar_mass != bi->galaxy_data.stellar_mass)
+    return 0;
+
   /* Neighbour internal energy */
   const float uj = hydro_get_drifted_comoving_internal_energy(pj);
 

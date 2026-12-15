@@ -681,7 +681,7 @@ get_black_hole_accretion_factor(const struct black_holes_props *props,
       const float adaf_f_accretion =
           1.f / (1.f + jet_subgrid_mass_loading +
                  get_black_hole_adaf_wind_mass_loading(props, cosmo));
-      return adaf_f_accretion;
+      return fminf(adaf_f_accretion, props->adaf_f_accretion_max);
       break;
     }
     case BH_states_quasar: {

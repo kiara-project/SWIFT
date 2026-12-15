@@ -455,6 +455,10 @@ struct black_holes_props {
   /*! The MAD jet efficiency at adaf_f_accretion_reference_spin */
   float adaf_f_accretion_reference_jet_efficiency;
 
+  /*! Upper limit to the ADAF f_accretion (1 = none): low-spin BHs have weak
+   * subgrid jets and so keep most of the inflow */
+  float adaf_f_accretion_max;
+
   /*! Only cold gas within this many (Plummer-equivalent) baryon softening
    * lengths of the BH feeds the torque accretion (0: whole kernel) */
   float torque_accretion_max_radius_softening;
@@ -1648,6 +1652,11 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
           ? black_hole_MAD_jet_efficiency(bp->adaf_f_accretion_reference_spin,
                                           1.f)
           : 0.f;
+  bp->adaf_f_accretion_max = parser_get_opt_param_float(
+      params, "ObsidianAGN:adaf_f_accretion_max", 1.f);
+  if (bp->adaf_f_accretion_max <= 0.f || bp->adaf_f_accretion_max > 1.f) {
+    error("adaf_f_accretion_max must be in (0, 1].");
+  }
 
   bp->torque_accretion_max_radius_softening = parser_get_opt_param_float(
       params, "ObsidianAGN:torque_accretion_max_radius_softening", 0.f);
@@ -2137,6 +2146,10 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
         "(jet efficiency x %g)",
         bp->adaf_torque_phi_factor,
         bp->adaf_torque_phi_factor * bp->adaf_torque_phi_factor);
+    if (bp->adaf_f_accretion_max < 1.f) {
+      message("Black hole ADAF f_accretion is at most %g",
+              bp->adaf_f_accretion_max);
+    }
     if (bp->adaf_f_accretion_reference_spin > 0.f) {
       message(
           "Black hole ADAF f_accretion uses the jet efficiency %g of a MAD "
