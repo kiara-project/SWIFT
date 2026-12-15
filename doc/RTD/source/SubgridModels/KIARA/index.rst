@@ -122,6 +122,11 @@ eroded rather than kept (Jones et al. 2013), and the dust of the SMC is
 carbon-poor and silicate-dominated (Weingartner & Draine 2001). Without it,
 the carbon share of the dust rises towards low metallicity, which makes the
 extinction curves of SMC-mass galaxies the flattest instead of the steepest.
+``KIARACooling:dust_carbon_growth_boost`` (default 1) multiplies the carbon
+accretion growth rate, on top of :math:`S`, so that well above :math:`Z_c`
+carbon grows that many times faster: the carbon share of the dust then rises
+with metallicity, towards the roughly one third of the Milky Way's dust
+(Draine 2003).
 
 With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
 tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of

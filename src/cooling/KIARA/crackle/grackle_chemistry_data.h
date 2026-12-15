@@ -209,6 +209,7 @@ typedef struct
   double dust_aromatic_Z_threshold; // size bins: Z_c (solar units) of the aromatic suppression S = 1/(1+(Z_c/Z)^4); 0 = none
   double dust_destruction_eff_carbon; // size bins: SN shock destruction efficiency of the carbon dust; 0 = dust_destruction_eff
   double dust_carbon_growth_Z_threshold; // size bins: Z_c (solar units) of the carbon growth suppression 1/(1+(Z_c/Z)^4); 0 = none
+  double dust_carbon_growth_boost; // size bins: factor on the carbon accretion growth rate; 0 (unset) = 1
   double sne_coeff;
   double sne_shockspeed;
   double dust_grainsize;

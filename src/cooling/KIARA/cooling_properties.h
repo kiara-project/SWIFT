@@ -268,6 +268,10 @@ struct cooling_function_data {
   /*! Metallicity (solar units) below which carbon dust growth by accretion
    * is suppressed, by S = 1 / (1 + (Z_c / Z)^4); 0 = none */
   double dust_carbon_growth_Z_threshold;
+
+  /*! Factor on the accretion growth rate of carbon dust (1 = none), on top
+   * of the suppression below dust_carbon_growth_Z_threshold */
+  double dust_carbon_growth_boost;
 #endif
 
   /*! Dust grows by accretion in the subgrid ISM only in the cold phase, for
