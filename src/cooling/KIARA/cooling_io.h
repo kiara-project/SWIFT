@@ -100,6 +100,9 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
   io_write_attribute_d(h_grp,
                        "KIARA dust carbon growth metallicity threshold [Zsun]",
                        cooling->dust_carbon_growth_Z_threshold);
+  io_write_attribute_d(h_grp,
+                       "KIARA dust carbon growth metallicity width [Zsun]",
+                       cooling->dust_carbon_growth_Z_width);
   io_write_attribute_d(h_grp, "KIARA dust carbon growth boost",
                        cooling->dust_carbon_growth_boost);
   io_write_attribute_d(h_grp, "KIARA dust carbon growth tau threshold",
@@ -717,6 +720,11 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   if (!(cooling->dust_carbon_growth_Z_threshold >= 0.) ||
       !isfinite(cooling->dust_carbon_growth_Z_threshold))
     error("KIARACooling:dust_carbon_growth_Z_threshold must be >= 0");
+  cooling->dust_carbon_growth_Z_width = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_carbon_growth_Z_width", 0.);
+  if (!(cooling->dust_carbon_growth_Z_width >= 0.) ||
+      !isfinite(cooling->dust_carbon_growth_Z_width))
+    error("KIARACooling:dust_carbon_growth_Z_width must be >= 0");
   cooling->dust_carbon_growth_boost = parser_get_opt_param_double(
       parameter_file, "KIARACooling:dust_carbon_growth_boost", 1.);
   if (!(cooling->dust_carbon_growth_boost > 0.) ||

@@ -269,6 +269,11 @@ struct cooling_function_data {
    * is suppressed, by S = 1 / (1 + (Z_c / Z)^4); 0 = none */
   double dust_carbon_growth_Z_threshold;
 
+  /*! Width dZ (solar units) of a logistic suppression of carbon dust growth,
+   * S = 1 / (1 + exp((Z_c - Z) / dZ)), in place of the power law; 0 = power
+   * law */
+  double dust_carbon_growth_Z_width;
+
   /*! Factor on the accretion growth rate of carbon dust (1 = none), on top
    * of the suppression below dust_carbon_growth_Z_threshold */
   double dust_carbon_growth_boost;

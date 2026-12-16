@@ -163,6 +163,13 @@ eroded rather than kept (Jones et al. 2013), and the dust of the SMC is
 carbon-poor and silicate-dominated (Weingartner & Draine 2001). Without it,
 the carbon share of the dust rises towards low metallicity, which makes the
 extinction curves of SMC-mass galaxies the flattest instead of the steepest.
+``KIARACooling:dust_carbon_growth_Z_width`` (:math:`\Delta Z` in solar units,
+default 0) replaces the power law by a logistic,
+:math:`S = 1/(1 + \exp((Z_c - Z)/\Delta Z))`, which switches carbon growth on
+over a chosen width around :math:`Z_c`, as accretion runs away once its time
+scale falls below the cycling time of the ISM (the critical metallicity of
+Asano et al. 2013). The power law is itself a logistic in :math:`\ln Z`, of
+width 1/4, too broad to separate LMC- from SMC-like galaxies.
 ``KIARACooling:dust_carbon_growth_tau_threshold`` (:math:`\tau_c`, default 0
 for none) ties the same suppression to the shielding of the gas rather than
 its metallicity: the carbon accretion rate is multiplied by

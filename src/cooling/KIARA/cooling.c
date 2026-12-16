@@ -408,7 +408,14 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
         cooling->dust_aromatic_Z_threshold);
   if (!(cooling->dust_aromatisation_time_Myr > 0.))
     message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
-  if (cooling->dust_carbon_growth_Z_threshold > 0.)
+  if (cooling->dust_carbon_growth_Z_threshold > 0. &&
+      cooling->dust_carbon_growth_Z_width > 0.)
+    message(
+        "Carbon dust growth suppressed below Z_c = %g Zsun: accretion rate "
+        "times S = 1 / (1 + exp((Z_c - Z) / dZ)), dZ = %g Zsun",
+        cooling->dust_carbon_growth_Z_threshold,
+        cooling->dust_carbon_growth_Z_width);
+  else if (cooling->dust_carbon_growth_Z_threshold > 0.)
     message(
         "Carbon dust growth suppressed below Z_c = %g Zsun: accretion rate "
         "times S = 1 / (1 + (Z_c / Z)^4)",
@@ -3778,6 +3785,7 @@ void cooling_set_crackle_dust_parameters(
     chemistry->dust_aromatic_Z_threshold = cooling->dust_aromatic_Z_threshold;
     chemistry->dust_carbon_growth_Z_threshold =
         cooling->dust_carbon_growth_Z_threshold;
+    chemistry->dust_carbon_growth_Z_width = cooling->dust_carbon_growth_Z_width;
     chemistry->dust_carbon_growth_boost = cooling->dust_carbon_growth_boost;
     chemistry->dust_carbon_growth_tau_threshold =
         cooling->dust_carbon_growth_tau_threshold;
@@ -3789,6 +3797,7 @@ void cooling_set_crackle_dust_parameters(
     chemistry->dust_aromatic_balance_G0 = 0.;
     chemistry->dust_aromatic_Z_threshold = 0.;
     chemistry->dust_carbon_growth_Z_threshold = 0.;
+    chemistry->dust_carbon_growth_Z_width = 0.;
     chemistry->dust_carbon_growth_boost = 1.;
     chemistry->dust_carbon_growth_tau_threshold = 0.;
     chemistry->dust_destruction_eff_carbon = cooling->dust_destruction_eff;

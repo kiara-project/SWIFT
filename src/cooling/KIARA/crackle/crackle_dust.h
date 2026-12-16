@@ -123,14 +123,22 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	    /* Below the metallicity Z_c carbon grows more slowly, by S = 1 / (1 + (Z_c / Z)^4): in metal-poor, weakly
 	     * shielded clouds the accreted carbon mantles are photo-processed and eroded rather than retained (the
 	     * carbon-poor, silicate-dominated dust of the SMC; Weingartner & Draine 2001, Jones et al. 2013). Z counts
-	     * gas and dust metals. The factor dust_carbon_growth_boost (unset, 0, means 1) multiplies it, so carbon
+	     * gas and dust metals. With dust_carbon_growth_Z_width = dZ > 0, S = 1 / (1 + exp((Z_c - Z) / dZ)) instead.
+	     * The factor dust_carbon_growth_boost (unset, 0, means 1) multiplies it, so carbon
 	     * grows that much faster than silicate well above Z_c. */
 	    double carbon_growth_factor = chemistry->dust_carbon_growth_boost > 0. ? chemistry->dust_carbon_growth_boost : 1.;
 	    if (chemistry->dust_carbon_growth_Z_threshold > 0.) {
 		const double metallicity = (gp->metal_density + gp->dust_density) /
 		                           (gp->density * chemistry->SolarMetalFractionByMass);
-		const double ratio = chemistry->dust_carbon_growth_Z_threshold / fmax(metallicity, tiny);
-		carbon_growth_factor /= 1. + ratio * ratio * ratio * ratio;
+		if (chemistry->dust_carbon_growth_Z_width > 0.) {
+		    /* Logistic in Z: growth switches on over a width dZ around Z_c, as accretion runs away once its
+		     * time scale falls below the ISM cycling time (the critical metallicity of Asano et al. 2013) */
+		    const double x = (chemistry->dust_carbon_growth_Z_threshold - metallicity) / chemistry->dust_carbon_growth_Z_width;
+		    carbon_growth_factor /= 1. + exp(fmin(x, 600.));
+		} else {
+		    const double ratio = chemistry->dust_carbon_growth_Z_threshold / fmax(metallicity, tiny);
+		    carbon_growth_factor /= 1. + ratio * ratio * ratio * ratio;
+		}
 	    }
 	    /* The same suppression tied to the shielding of the gas instead of its metallicity: S = 1 / (1 + (tau_c /
 	     * tau_d)^2), with tau_d the dust optical depth in the Lyman-Werner band that shields H2 from the ISRF
