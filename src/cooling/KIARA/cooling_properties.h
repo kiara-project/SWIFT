@@ -272,6 +272,11 @@ struct cooling_function_data {
   /*! Factor on the accretion growth rate of carbon dust (1 = none), on top
    * of the suppression below dust_carbon_growth_Z_threshold */
   double dust_carbon_growth_boost;
+
+  /*! Lyman-Werner dust optical depth tau_c of the H2 shielding column below
+   * which carbon dust growth by accretion is suppressed, by
+   * S = 1 / (1 + (tau_c / tau_d)^2); 0 = none */
+  double dust_carbon_growth_tau_threshold;
 #endif
 
   /*! Dust grows by accretion in the subgrid ISM only in the cold phase, for

@@ -102,6 +102,8 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_carbon_growth_Z_threshold);
   io_write_attribute_d(h_grp, "KIARA dust carbon growth boost",
                        cooling->dust_carbon_growth_boost);
+  io_write_attribute_d(h_grp, "KIARA dust carbon growth tau threshold",
+                       cooling->dust_carbon_growth_tau_threshold);
 #endif
 }
 #endif
@@ -720,6 +722,11 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   if (!(cooling->dust_carbon_growth_boost > 0.) ||
       !isfinite(cooling->dust_carbon_growth_boost))
     error("KIARACooling:dust_carbon_growth_boost must be positive");
+  cooling->dust_carbon_growth_tau_threshold = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:dust_carbon_growth_tau_threshold", 0.);
+  if (!(cooling->dust_carbon_growth_tau_threshold >= 0.) ||
+      !isfinite(cooling->dust_carbon_growth_tau_threshold))
+    error("KIARACooling:dust_carbon_growth_tau_threshold must be >= 0");
 #endif
 
   /* Dust grows by accretion only in a cold phase colder than this */

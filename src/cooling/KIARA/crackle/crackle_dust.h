@@ -132,6 +132,18 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 		const double ratio = chemistry->dust_carbon_growth_Z_threshold / fmax(metallicity, tiny);
 		carbon_growth_factor /= 1. + ratio * ratio * ratio * ratio;
 	    }
+	    /* The same suppression tied to the shielding of the gas instead of its metallicity: S = 1 / (1 + (tau_c /
+	     * tau_d)^2), with tau_d the dust optical depth in the Lyman-Werner band that shields H2 from the ISRF
+	     * (sigma_d N_H scaled by the dust-to-gas ratio, N_H across the H2 shielding length). tau_d grows as about
+	     * Z^2 (metals times dust-to-metals), so S falls about as steeply as the metallicity threshold at low Z, but
+	     * dense, dusty gas also grows carbon. */
+	    if (chemistry->dust_carbon_growth_tau_threshold > 0.) {
+		const double N_H = units->density_units / mh * gp->rhoH * gp->H2_self_shielding_length * units->length_units;
+		const double tau_d = chemistry->H2_dust_shielding_cross_section * N_H * gp->dust2gas
+		                     / chemistry->local_dust_to_gas_ratio;
+		const double ratio = chemistry->dust_carbon_growth_tau_threshold / fmax(tau_d, tiny);
+		carbon_growth_factor /= 1. + ratio * ratio;
+	    }
 	    for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++){
 		const double rhomet = gp->gas_metalDensity[k] + gp->dust_metalDensity[k];
 		double tau_accr = tau_accr0 * chemistry->SolarAbundances[k] * gp->density / (gp->gas_metalDensity[k]+tiny)

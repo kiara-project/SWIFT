@@ -163,6 +163,15 @@ eroded rather than kept (Jones et al. 2013), and the dust of the SMC is
 carbon-poor and silicate-dominated (Weingartner & Draine 2001). Without it,
 the carbon share of the dust rises towards low metallicity, which makes the
 extinction curves of SMC-mass galaxies the flattest instead of the steepest.
+``KIARACooling:dust_carbon_growth_tau_threshold`` (:math:`\tau_c`, default 0
+for none) ties the same suppression to the shielding of the gas rather than
+its metallicity: the carbon accretion rate is multiplied by
+:math:`S = 1/(1 + (\tau_c/\tau_d)^2)`, with :math:`\tau_d` the Lyman-Werner
+dust optical depth of the H2 shielding column (the one that attenuates the
+photodissociation of H2 by the ISRF). Since :math:`\tau_d` grows roughly as
+:math:`Z^2` (more metals, and more of them in dust), :math:`S` falls about as
+steeply as the metallicity threshold, while dense, dusty gas can still grow
+carbon. If both are set, both apply.
 ``KIARACooling:dust_carbon_growth_boost`` (default 1) multiplies the carbon
 accretion growth rate, on top of :math:`S`, so that well above :math:`Z_c`
 carbon grows that many times faster: the carbon share of the dust then rises
