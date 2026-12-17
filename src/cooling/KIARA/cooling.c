@@ -363,8 +363,18 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
       "velocity dispersion)",
       cooling->dust_coagulation, cooling->dust_shattering,
       cooling->dust_grain_density, cooling->dust_collision_velocity_cap);
+  if (cooling->dust_coagulation && cooling->dust_coagulation_boost != 1.)
+    message("Dust coagulation rate multiplied by %g%s",
+            cooling->dust_coagulation_boost,
+            cooling->dust_coagulation_boost_molecular
+                ? " in the molecular clouds only"
+                : "");
   message("Dust grain collisions in %s, grain velocities from %s",
-          cooling->dust_collision_phases == 3
+          cooling->dust_collision_phases == 4
+              ? "the warm phase, the molecular fraction of the cold phase in "
+                "clouds at the star-formation critical density and, averaged "
+                "over the star-formation lognormal, the rest of the cold phase"
+          : cooling->dust_collision_phases == 3
               ? "the warm phase and, averaged over the star-formation "
                 "lognormal, the cold phase of the subgrid ISM"
           : cooling->dust_collision_phases == 1
@@ -380,6 +390,10 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
           cooling->dust_shock_destruction_model == 1
               ? "size-dependent, Hirashita & Aoyama (2019, Eq. 10)"
               : "the same mass fraction of every grain");
+  if (cooling->dust_destruction_eff_carbon != cooling->dust_destruction_eff)
+    message("Dust SN shock destruction efficiency: %g (carbon), %g (silicate)",
+            cooling->dust_destruction_eff_carbon,
+            cooling->dust_destruction_eff);
   if (cooling->dust_aromatisation_time_Myr > 0.)
     message(
         "Carbon dust aromatisation by UV: %g Myr at G0 = 1; ISM reversion at "
@@ -394,6 +408,27 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
         cooling->dust_aromatic_Z_threshold);
   if (!(cooling->dust_aromatisation_time_Myr > 0.))
     message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
+  if (cooling->dust_carbon_growth_Z_threshold > 0. &&
+      cooling->dust_carbon_growth_Z_width > 0.)
+    message(
+        "Carbon dust growth suppressed below Z_c = %g Zsun: accretion rate "
+        "times S = 1 / (1 + exp((Z_c - Z) / dZ)), dZ = %g Zsun",
+        cooling->dust_carbon_growth_Z_threshold,
+        cooling->dust_carbon_growth_Z_width);
+  else if (cooling->dust_carbon_growth_Z_threshold > 0.)
+    message(
+        "Carbon dust growth suppressed below Z_c = %g Zsun: accretion rate "
+        "times S = 1 / (1 + (Z_c / Z)^4)",
+        cooling->dust_carbon_growth_Z_threshold);
+  if (cooling->dust_carbon_growth_tau_threshold > 0.)
+    message(
+        "Carbon dust growth suppressed below tau_c = %g (LW dust optical depth "
+        "of the H2 shielding column): accretion rate times "
+        "S = 1 / (1 + (tau_c / tau_d)^2)",
+        cooling->dust_carbon_growth_tau_threshold);
+  if (cooling->dust_carbon_growth_boost != 1.)
+    message("Carbon dust growth by accretion multiplied by %g",
+            cooling->dust_carbon_growth_boost);
 #endif
   message(
       "Dust growth by accretion in the subgrid ISM: in its cold phase "
@@ -2371,17 +2406,19 @@ static void cooling_dust_collisions_lognormal(
 
 /**
  * @brief Tabulate the lognormal-averaged collision operators
- * (KIARACooling:dust_collision_phases 3), at start-up and after a restart.
+ * (KIARACooling:dust_collision_phases 3 and 4), at start-up and after a
+ * restart.
  */
 static void cooling_init_dust_lognormal(
     struct cooling_function_data *cooling) {
 
-  if (cooling->dust_collision_phases != 3) return;
+  if (cooling->dust_collision_phases < 3) return;
   /* The densities of the lognormal go down to the one where pressure balance
    * gives the warm-ISM temperature, a single one on an isothermal EoS */
   if (cooling->subgrid_warm_ism_EOS != 0.)
     error(
-        "KIARACooling:dust_collision_phases 3 needs an isothermal warm ISM "
+        "KIARACooling:dust_collision_phases 3 and 4 need an isothermal warm "
+        "ISM "
         "(KIARACooling:subgrid_warm_ism_EOS 0)");
   struct kiara_dust_collision_grid grid;
   if (!kiara_dust_collision_grid_init(&grid, cooling->dust_grain_sizes,
@@ -2392,7 +2429,10 @@ static void cooling_init_dust_lognormal(
       &cooling->dust_lognormal_table, &grid, cooling->dust_grain_density,
       cooling->dust_dense_cloud_density / cooling->dust_lognormal_rho0,
       KIARA_DUST_LOGNORMAL_RHO0_CGS, cooling->dust_dense_cloud_T_min,
-      cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold);
+      cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold,
+      cooling->dust_coagulation_boost_molecular
+          ? 1.
+          : cooling->dust_coagulation_boost);
   if (engine_rank == 0)
     message("Tabulated the lognormal-averaged dust collisions in %.3f %s.",
             clocks_from_ticks(getticks() - tic), clocks_getunit());
@@ -2405,7 +2445,8 @@ static void cooling_dust_collisions_in_phase(
     float rows[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS], const double rho_cgs,
     const double c_s, const double n_H, const double temperature,
     const double mach, const double dust_to_gas, const double sigma_max,
-    const double dt_s, uint64_t *rng_state, const struct part *restrict p) {
+    const double coagulation_boost, const double dt_s, uint64_t *rng_state,
+    const struct part *restrict p) {
 
   /* Velocity dispersion of the grains in each bin (cm/s), at most the cap
    * times the velocity dispersion of the gas across the kernel: the grains
@@ -2448,10 +2489,13 @@ static void cooling_dust_collisions_in_phase(
     /* Collision kernels and products; where both apply to a pair (never,
      * with the default thresholds) the products are rate-weighted */
     const enum kiara_dust_material material = (enum kiara_dust_material)m;
-    if (cooling->dust_coagulation)
+    if (cooling->dust_coagulation) {
       kiara_dust_coagulation_operator_init(
           &op, grid, cooling->dust_grain_density, material, velocity);
-    else
+      for (int i = 0; i < KIARA_DUST_N_BINS; i++)
+        for (int j = i; j < KIARA_DUST_N_BINS; j++)
+          op.kernel[i][j] *= coagulation_boost;
+    } else
       memset(&op, 0, sizeof(op));
     if (cooling->dust_shattering) {
       kiara_dust_shattering_operator_init(
@@ -2502,7 +2546,13 @@ static void cooling_dust_collisions_in_phase(
  * (rho_w u_w = rho u), as grains cycling between the phases would; the
  * dust-to-gas ratio is the same in both. With 3, as 1, with the collisions of
  * the cold phase averaged over the Wada & Norman (2007) lognormal
- * (cooling_dust_collisions_lognormal).
+ * (cooling_dust_collisions_lognormal). With 4, as 3, with the molecular
+ * fraction of the cold phase (the particle's H2 mass over its hydrogen mass)
+ * spent in molecular clouds at the star-formation critical density, in
+ * pressure balance with the cold phase (at least SPH:minimal_temperature and
+ * the CMB), with the cold-phase Mach number: coagulation
+ * happens mostly in dense molecular clouds (Hirashita & Aoyama 2019), and the
+ * molecular fraction and the dust-to-gas ratio both rise with metallicity.
  *
  * @param phys_const The physical constants in internal units.
  * @param us The internal system of units.
@@ -2535,10 +2585,12 @@ static void cooling_dust_collisions(
   /* The phases the grains are in: their density, specific energy and
    * temperature (internal units), and the fraction of the step spent there */
   int n_phases = 0;
-  double phase_rho[2], phase_u[2], phase_T[2], phase_mach[2], phase_time[2];
-  /* dust_collision_phases 3: the cold phase (phase 0) is averaged over the
-   * lognormal */
+  double phase_rho[3], phase_u[3], phase_T[3], phase_mach[3], phase_time[3];
+  /* dust_collision_phases 3 and 4: the cold phase (phase 0) is averaged over
+   * the lognormal */
   int cold_lognormal = 0;
+  /* dust_collision_phases 4: the index of the molecular-cloud phase */
+  int molecular_phase = -1;
   if (p->cooling_data.subgrid_temp > 0.f &&
       p->cooling_data.subgrid_fcold > 1.e-6f) {
     /* The cold clouds of star-forming gas */
@@ -2568,10 +2620,41 @@ static void cooling_dust_collisions(
     /* Not when the cold phase is already as dense as the star-formation
      * critical density, or at the bottom of the lognormal */
     const double rho_cold = phase_rho[0];
-    if (cooling->dust_collision_phases == 3 &&
+    if (cooling->dust_collision_phases >= 3 &&
         rho_cold < cooling->dust_dense_cloud_density &&
         rho_cold > 1.001 * cooling->dust_lognormal_rho0)
       cold_lognormal = 1;
+#if COOLING_GRACKLE_MODE >= 2
+    /* dust_collision_phases 4: the molecular fraction of the cold phase in
+     * clouds at the critical density (not when the cold phase is already that
+     * dense). H2I_frac + H2II_frac is the H2 mass fraction of the cold phase,
+     * so the H2 mass over the particle's hydrogen mass is that times f_cold /
+     * X_H, at most f_cold. */
+    const double X_H =
+        chemistry_get_metal_mass_fraction_for_cooling(p)[chemistry_element_H];
+    if (cooling->dust_collision_phases == 4 &&
+        rho_cold < cooling->dust_dense_cloud_density && X_H > 0.) {
+      const double H2_cold = fmax(
+          (double)(xp->cooling_data.H2I_frac + xp->cooling_data.H2II_frac), 0.);
+      const double f_mol = fmin(H2_cold * f_cold / X_H, f_cold);
+      if (f_mol > 0.) {
+        const double rho_dense = cooling->dust_dense_cloud_density;
+        const double T_dense =
+            fmax(fmax(phase_T[0] * rho_cold / rho_dense,
+                      cooling->dust_dense_cloud_T_min),
+                 cooling->T_CMB_0 * (1. + cosmo->z));
+        phase_rho[n_phases] = rho_dense;
+        phase_u[n_phases] = cooling_convert_temp_to_u(
+            T_dense, xp->cooling_data.e_frac, cooling, p, xp);
+        phase_T[n_phases] = T_dense;
+        phase_mach[n_phases] = cooling->dust_grain_velocity_mach_cold;
+        phase_time[n_phases] = f_mol;
+        phase_time[0] = f_cold - f_mol;
+        molecular_phase = n_phases;
+        n_phases++;
+      }
+    }
+#endif
   } else {
     /* ISM gas without a cold phase */
     phase_rho[0] = hydro_get_physical_density(p, cosmo);
@@ -2663,10 +2746,16 @@ static void cooling_dust_collisions(
       continue;
     }
 #endif
-    cooling_dust_collisions_in_phase(cooling, &grid, rows, rho_cgs[k], c_s[k],
-                                     n_H[k], T_cgs[k], phase_mach[k],
-                                     dust / mass_p, sigma_max,
-                                     dt_s * phase_time[k], &rng_state, p);
+    /* With KIARACooling:dust_coagulation_boost_molecular, the boost only in
+     * the molecular clouds */
+    const double coagulation_boost =
+        (!cooling->dust_coagulation_boost_molecular || k == molecular_phase)
+            ? cooling->dust_coagulation_boost
+            : 1.;
+    cooling_dust_collisions_in_phase(
+        cooling, &grid, rows, rho_cgs[k], c_s[k], n_H[k], T_cgs[k],
+        phase_mach[k], dust / mass_p, sigma_max, coagulation_boost,
+        dt_s * phase_time[k], &rng_state, p);
   }
 
   for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++)
@@ -3694,11 +3783,24 @@ void cooling_set_crackle_dust_parameters(
         cooling->dust_aromatisation_time_Myr;
     chemistry->dust_aromatic_balance_G0 = cooling->dust_aromatic_balance_G0;
     chemistry->dust_aromatic_Z_threshold = cooling->dust_aromatic_Z_threshold;
+    chemistry->dust_carbon_growth_Z_threshold =
+        cooling->dust_carbon_growth_Z_threshold;
+    chemistry->dust_carbon_growth_Z_width = cooling->dust_carbon_growth_Z_width;
+    chemistry->dust_carbon_growth_boost = cooling->dust_carbon_growth_boost;
+    chemistry->dust_carbon_growth_tau_threshold =
+        cooling->dust_carbon_growth_tau_threshold;
+    chemistry->dust_destruction_eff_carbon =
+        cooling->dust_destruction_eff_carbon;
 #else
     chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
     chemistry->dust_aromatic_balance_G0 = 0.;
     chemistry->dust_aromatic_Z_threshold = 0.;
+    chemistry->dust_carbon_growth_Z_threshold = 0.;
+    chemistry->dust_carbon_growth_Z_width = 0.;
+    chemistry->dust_carbon_growth_boost = 1.;
+    chemistry->dust_carbon_growth_tau_threshold = 0.;
+    chemistry->dust_destruction_eff_carbon = cooling->dust_destruction_eff;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;
@@ -3805,7 +3907,7 @@ void cooling_init_backend(struct swift_params *parameter_file,
 void cooling_clean(struct cooling_function_data *cooling) {
   //_free_chemistry_data(&cooling->chemistry, &grackle_rates);
 #if KIARA_DUST_N_BINS > 0
-  if (cooling->dust_collision_phases == 3)
+  if (cooling->dust_collision_phases >= 3)
     kiara_dust_lognormal_table_free(&cooling->dust_lognormal_table);
 #endif
 }

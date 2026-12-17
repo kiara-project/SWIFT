@@ -195,17 +195,24 @@ KIARACooling:
   dust_grain_size_max_micron:   1.0                     # largest radius (micron); log-spaced in between
   dust_initial_source:          SNII                    # size spectrum of dust without a size history (SNII or AGB)
   dust_coagulation:             1                       # grain-grain coagulation between the size bins
+  dust_coagulation_boost:       1                       # factor on the coagulation rate
+  dust_coagulation_boost_molecular: 0                   # 1: the factor only in the molecular clouds (dust_collision_phases 4)
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)
-  dust_collision_phases:        1                       # 0: cold phase only; 1: cold phase for f_c of each step, warm phase for the rest; 3: as 1, cold phase averaged over the WN07 lognormal
+  dust_collision_phases:        1                       # 0: cold phase only; 1: cold phase for f_c of each step, warm phase for the rest; 3: as 1, cold phase averaged over the WN07 lognormal; 4: as 3, plus the H2 fraction in clouds at the critical density
   dust_grain_velocity_model:    1                       # grain velocities: 0 = Li+21 (Larson), 1 = Hirashita & Aoyama 2019 (Kolmogorov)
   dust_grain_velocity_mach_cold: 1.0                    # Hirashita & Aoyama Mach number in the cold phase
   dust_grain_velocity_mach_warm: 1.0                    # Hirashita & Aoyama Mach number in warm ISM gas
   dust_shock_destruction_model: 1                       # SN shock destruction of the size bins: 0 same fraction of every grain, 1 Hirashita & Aoyama eps(a)
+  # dust_destruction_eff_carbon: 0.3                   # SN shock destruction efficiency of the carbon dust (default dust_destruction_eff)
   dust_aromatisation_time_Myr:  0                       # UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked (all carbon aromatic)
   dust_aromatic_balance_G0:     0                       # G* of the ISM reversion of aromatic carbon, f -> G0/(G0+G*); 0 = none
   dust_aromatic_Z_threshold:    0                       # Z_c (Zsun): aromatic share suppressed at low Z, f -> S G0/(G0+G*), S = 1/(1+(Z_c/Z)^4); 0 = none
+  dust_carbon_growth_Z_threshold: 0                     # Z_c (Zsun): carbon dust accretion growth slowed by S = 1/(1+(Z_c/Z)^4) at low Z; 0 = none
+  dust_carbon_growth_Z_width:   0                       # dZ (Zsun): if > 0, S = 1/(1+exp((Z_c-Z)/dZ)) instead of the Z^4 law
+  dust_carbon_growth_boost:     1                       # factor on the carbon dust accretion growth rate, on top of S
+  dust_carbon_growth_tau_threshold: 0                   # tau_c: carbon growth slowed by 1/(1+(tau_c/tau_d)^2), tau_d the LW dust optical depth of the H2 shielding; 0 = none
   dust_oxygen_stoichiometric_cap: 1                      # 1: limit dust O to oxides of the dust Mg, Si, Ca, Fe
   H2_isrf_dissociation:         1                      # 1: G0-driven LW H2 photodissociation, self- and dust-shielded
   H2_shield_mean_density:       1                      # 1: H2 shielding column at the mean (not cold-cloud) density
@@ -247,8 +254,14 @@ KIARAFeedback:
   use_SNII_energy_from_chem5:           0               # Use SNII energy directly from star particle to gas
   use_SNIa_energy_from_chem5:           1000            # Use SNIa energy directly from star particle to gas. If >10, use SNIa energy only if age < use_SNIa_energy_from_chem5 in Myr
   dust_boost_factor:                    1.
+  dust_SNII_carbon_efficiency:          0.15            # condensation efficiency of carbon in SNII ejecta (x dust_boost_factor)
+  dust_SNII_silicate_efficiency:        0.15            # same, silicate elements (Mg, Si, S, Ca, Fe with their O)
+  dust_AGB_carbon_efficiency:           0.2             # C-rich (C/O > 1) AGB ejecta: fraction of the excess carbon C - 0.75 O
+  dust_AGB_silicate_efficiency:         0.2             # O-rich AGB ejecta: silicate elements
   stellar_enrichment_frequency:         0.0             # Factor in units of current stellar age above which to recompute stellar evol
   metal_yield_multiplier:               1.5            # Factor to multiply all chem5 metal yields
+  AGB_carbon_reference_Z:               0               # stars <= 10 Msun use the carbon yields of the chem5 table at this Z at all Z (0 = off; e.g. 0.008)
+  SNII_carbon_factor:                   1               # massive-star carbon yields x this at Z >= 0.02, falling to x1 at Z = 0.008
   FIRE_velocity_normalization:          3.0             # Normalization from Muratov
   FIRE_velocity_slope:                  0.12            # Muratov+15: 0.12
   FIRE_velocity_Hz_exponent:            0.33333333      # v_circ for the wind speed ~ (H/H0)^this (1/3 = Dutton+11, fixed halo mass)

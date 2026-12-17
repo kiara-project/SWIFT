@@ -71,6 +71,47 @@ The source parameters are ``KIARAFeedback:dust_SNII_a0_micron`` (0.1),
 masses and subsequent size distributions remain independent. The 100 Myr
 stellar-age split between the SNII and AGB channels is an approximation.
 
+The mass that condenses is set by the efficiencies
+``KIARAFeedback:dust_SNII_carbon_efficiency`` (0.15),
+``dust_SNII_silicate_efficiency`` (0.15), ``dust_AGB_carbon_efficiency`` (0.2)
+and ``dust_AGB_silicate_efficiency`` (0.2), the Simba (Li et al. 2019) values;
+``dust_boost_factor`` multiplies both SNII efficiencies. SNII ejecta condense
+each element with its material's efficiency. AGB ejecta (C/O > 1 by number,
+tested on the ejecta including the unprocessed envelope with the star's own
+metals) condense only the excess carbon, C - 0.75 O, with the carbon
+efficiency; O-rich AGB ejecta condense only the silicate elements. Carbon-rich
+AGB stars dominate the carbon dust at low metallicity (chem5 at Z = 0.001:
+about 80% of the stellar carbon dust), so ``dust_AGB_carbon_efficiency`` sets
+the carbon share of low-metallicity dust.
+
+Carbon yields
+-------------
+
+The chem5 yields make C/O fall with metallicity, while the observed C/O of HII
+regions and stars rises from about a third solar at low metallicity to solar
+(e.g. Nicholls et al. 2017). For a single stellar population the net C/O
+(log, by number) is -0.43, -0.52, -0.50 and -0.51 at Z = 0.001, 0.004, 0.008
+and 0.02: at low metallicity the AGB stars of 1.25-3 Msun, with strong third
+dredge-up, give most of the carbon (78% at Z = 0.001), while the
+non-rotating supernova yields of the massive stars have little carbon at all
+metallicities (C/O of -1.1 at Z = 0.001 to -0.6 at 0.02). Two options change
+the carbon yields, taking the extra carbon from the net hydrogen yield so the
+ejected masses are unchanged:
+
+- ``KIARAFeedback:AGB_carbon_reference_Z`` (default 0, off): the stars of at
+  most 10 Msun use the carbon yields of the table at this metallicity (one of
+  0.001, 0.004, 0.008, 0.02, 0.05) at every metallicity. The AGB yield sets
+  agree best near Z = 0.008 (Ventura et al. 2013) and differ by about a factor
+  of 3 at low metallicity. With 0.008 the single-population C/O becomes -0.74,
+  -0.60, -0.50 and -0.35, close to the observed relation.
+- ``KIARAFeedback:SNII_carbon_factor`` (default 1): multiplies the carbon
+  yields of the massive stars (at least 13 Msun) at Z of at least 0.02, falling
+  log-linearly to 1 at Z = 0.008, for the metallicity-dependent carbon of
+  massive-star winds that the supernova yields leave out (the rotating models
+  of Limongi & Chieffi 2018 give about twice the carbon at solar metallicity).
+  With 1.3 and ``AGB_carbon_reference_Z`` 0.008 the single-population C/O at
+  Z = 0.02 is about -0.27.
+
 Evolution in crackle
 --------------------
 
@@ -97,6 +138,11 @@ the same rate, which crackle's rates give for 0.1 micron grains:
   destruction and regrowth by accretion (which adds the same ``da`` to every
   grain) moves the dust from large to small grains; the size-dependent loss
   works the other way and needs shattering to balance it.
+  ``KIARACooling:dust_destruction_eff_carbon`` (default
+  ``dust_destruction_eff``) sets a separate efficiency for the carbonaceous
+  dust: amorphous carbon grains are destroyed about three times more
+  efficiently than silicates in 100 km/s shocks, and survive about five times
+  less long (Bocchio et al. 2014).
 
 In the subgrid ISM, crackle grows dust at the density and temperature of the
 cold phase, for the cold mass fraction :math:`f_c` of each step, and only when
@@ -107,6 +153,37 @@ Particles that have just entered the subgrid ISM, or cannot cool, have a
 star-formation threshold; growing dust there (as crackle did before) put most
 of the dust of MW-like galaxies at z = 0 in this warm gas, with little
 coagulation to balance the small grains that growth makes.
+
+``KIARACooling:dust_carbon_growth_Z_threshold`` (:math:`Z_c` in solar units,
+default 0 for none) slows the accretion growth of carbon dust in metal-poor
+gas by :math:`S = 1/(1 + (Z_c/Z)^4)`, with :math:`Z` the gas and dust
+metallicity; silicate growth is unchanged. In weakly shielded, metal-poor
+clouds the accreted carbon mantles are thought to be photo-processed and
+eroded rather than kept (Jones et al. 2013), and the dust of the SMC is
+carbon-poor and silicate-dominated (Weingartner & Draine 2001). Without it,
+the carbon share of the dust rises towards low metallicity, which makes the
+extinction curves of SMC-mass galaxies the flattest instead of the steepest.
+``KIARACooling:dust_carbon_growth_Z_width`` (:math:`\Delta Z` in solar units,
+default 0) replaces the power law by a logistic,
+:math:`S = 1/(1 + \exp((Z_c - Z)/\Delta Z))`, which switches carbon growth on
+over a chosen width around :math:`Z_c`, as accretion runs away once its time
+scale falls below the cycling time of the ISM (the critical metallicity of
+Asano et al. 2013). The power law is itself a logistic in :math:`\ln Z`, of
+width 1/4, too broad to separate LMC- from SMC-like galaxies.
+``KIARACooling:dust_carbon_growth_tau_threshold`` (:math:`\tau_c`, default 0
+for none) ties the same suppression to the shielding of the gas rather than
+its metallicity: the carbon accretion rate is multiplied by
+:math:`S = 1/(1 + (\tau_c/\tau_d)^2)`, with :math:`\tau_d` the Lyman-Werner
+dust optical depth of the H2 shielding column (the one that attenuates the
+photodissociation of H2 by the ISRF). Since :math:`\tau_d` grows roughly as
+:math:`Z^2` (more metals, and more of them in dust), :math:`S` falls about as
+steeply as the metallicity threshold, while dense, dusty gas can still grow
+carbon. If both are set, both apply.
+``KIARACooling:dust_carbon_growth_boost`` (default 1) multiplies the carbon
+accretion growth rate, on top of :math:`S`, so that well above :math:`Z_c`
+carbon grows that many times faster: the carbon share of the dust then rises
+with metallicity, towards the roughly one third of the Milky Way's dust
+(Draine 2003).
 
 With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
 tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of
@@ -225,6 +302,19 @@ which one depletion per particle cannot follow. Averaged growth also adds its
 mass mostly to the small grains, steepening the extinction curves of low-mass
 galaxies, where coagulation is slow.
 
+With ``dust_collision_phases: 4``, as 3, and the molecular fraction of the cold
+phase (the particle's H\ :sub:`2` mass over its hydrogen mass, at most
+:math:`f_c`) is spent in molecular clouds at the critical density, in pressure
+balance with the cold phase (at least ``SPH:minimal_temperature`` and the CMB),
+with the cold-phase Mach number; the lognormal covers the rest of the cold
+phase. Coagulation is thought to happen mostly in dense molecular clouds
+(Hirashita & Aoyama 2019), and at z = 0 the mass-weighted cold phase of MW-like
+galaxies is too diffuse (n\ :sub:`H` of a few tens cm\ :sup:`-3`) for it to
+keep up with accretion, which adds its mass to the small grains. Both the
+molecular fraction and the coagulation rate (which scales with the dust-to-gas
+ratio) rise with metallicity, so this coagulates the dust of metal-rich galaxies
+fastest. No new parameters.
+
 ``KIARACooling:dust_grain_velocity_model: 1`` replaces Li et al.'s velocities
 by those of Hirashita & Aoyama (2019, equation 18), for grains coupled to a
 Kolmogorov cascade whose largest eddies move at Mach number :math:`M`:
@@ -249,6 +339,16 @@ by default) switch the two processes. Grains stick whenever they are slower than
 clouds. (The Hirashita & Yan 2009 sticking threshold that Li et al. adopt,
 0.003 to 0.03 km/s, is far below the cold-phase grain velocities of 0.03 to
 0.3 km/s, so that almost no grains would coagulate.)
+
+``KIARACooling:dust_coagulation_boost`` (default 1) multiplies the coagulation
+rate in every phase. In this scheme grains coagulate only with grains of the
+same material and of a different size bin, which leaves out carbon-silicate
+and same-size collisions; superparticle models with one radius per particle
+calibrate their coagulation up by a much larger factor (x22 in CosmicGrain,
+Huscher & Finlator 2026). With ``KIARACooling:dust_coagulation_boost_molecular``
+1 (default 0; needs ``dust_collision_phases`` 4) the factor applies only in the
+molecular clouds, so that faster coagulation follows the molecular fraction,
+which is low in metal-poor dwarfs.
 
 Transport
 ---------

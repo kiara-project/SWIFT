@@ -194,6 +194,13 @@ struct cooling_function_data {
   int dust_coagulation;
   int dust_shattering;
 
+  /*! Factor on the coagulation rate (1 = none) */
+  double dust_coagulation_boost;
+
+  /*! Apply the coagulation factor only in the molecular clouds of
+   * dust_collision_phases 4 (0 = everywhere) */
+  int dust_coagulation_boost_molecular;
+
   /*! Material density of the grains, for the collisions (g/cm^3) */
   double dust_grain_density;
 
@@ -205,23 +212,25 @@ struct cooling_function_data {
    * only, 1 = the cold phase for the cold mass fraction of each step and the
    * warm phase for the rest, 3 = as 1, with the collisions of the cold phase
    * averaged over the Wada & Norman (2007) lognormal of the lognormal star
-   * formation, the mass above the critical density at the critical density */
+   * formation, the mass above the critical density at the critical density,
+   * 4 = as 3, with the molecular fraction of the cold phase in clouds at the
+   * critical density */
   int dust_collision_phases;
 
 #if KIARA_DUST_N_BINS > 0
-  /*! For dust_collision_phases 3: the collision operators averaged over the
-   * lognormal, tabulated at start-up (not written to restart files) */
+  /*! For dust_collision_phases 3 and 4: the collision operators averaged over
+   * the lognormal, tabulated at start-up (not written to restart files) */
   struct kiara_dust_lognormal_table dust_lognormal_table;
 #endif
 
-  /*! For dust_collision_phases 3: the critical density of the lognormal star
-   * formation (KIARAStarFormation:lognormal_critical_density) and the
+  /*! For dust_collision_phases 3 and 4: the critical density of the lognormal
+   * star formation (KIARAStarFormation:lognormal_critical_density) and the
    * characteristic density of the lognormal (Wada & Norman 2007, Table 1),
    * physical, internal units */
   double dust_dense_cloud_density;
   double dust_lognormal_rho0;
 
-  /*! For dust_collision_phases 3: lowest temperature in the lognormal
+  /*! For dust_collision_phases 3 and 4: lowest temperature in the lognormal
    * (SPH:minimal_temperature), internal units */
   double dust_dense_cloud_T_min;
 
@@ -240,6 +249,10 @@ struct cooling_function_data {
    */
   int dust_shock_destruction_model;
 
+  /*! SN shock destruction efficiency of the carbonaceous dust (size bins;
+   * dust_destruction_eff by default) */
+  double dust_destruction_eff_carbon;
+
   /*! UV aromatisation time of carbonaceous dust at G0 = 1 (Myr); 0 = no
    * tracking (all carbon dust aromatic) */
   double dust_aromatisation_time_Myr;
@@ -251,6 +264,24 @@ struct cooling_function_data {
   /*! Metallicity (solar units) below which the aromatic share is suppressed,
    * f -> S(Z) G0 / (G0 + G*) with S = 1 / (1 + (Z_c / Z)^4); 0 = none */
   double dust_aromatic_Z_threshold;
+
+  /*! Metallicity (solar units) below which carbon dust growth by accretion
+   * is suppressed, by S = 1 / (1 + (Z_c / Z)^4); 0 = none */
+  double dust_carbon_growth_Z_threshold;
+
+  /*! Width dZ (solar units) of a logistic suppression of carbon dust growth,
+   * S = 1 / (1 + exp((Z_c - Z) / dZ)), in place of the power law; 0 = power
+   * law */
+  double dust_carbon_growth_Z_width;
+
+  /*! Factor on the accretion growth rate of carbon dust (1 = none), on top
+   * of the suppression below dust_carbon_growth_Z_threshold */
+  double dust_carbon_growth_boost;
+
+  /*! Lyman-Werner dust optical depth tau_c of the H2 shielding column below
+   * which carbon dust growth by accretion is suppressed, by
+   * S = 1 / (1 + (tau_c / tau_d)^2); 0 = none */
+  double dust_carbon_growth_tau_threshold;
 #endif
 
   /*! Dust grows by accretion in the subgrid ISM only in the cold phase, for

@@ -40,18 +40,20 @@ static inline size_t kiara_dust_lognormal_cell(const int density,
  * the Gaussian bin velocities of the cold phase, the relative speed of grains
  * in bins i and j has a Maxwellian distribution, with per-component variance
  * (sigma_i^2 + sigma_j^2) / 3; like there, grains in the same bin do not
- * collide. Pairs slower than 2 km/s stick and faster pairs shatter. The kernel is per unit of the dust density at the mean
- * density: each density contributes its mass fraction times rho / rho_mean.
+ * collide. Pairs slower than 2 km/s stick and faster pairs shatter. The kernel
+ * is per unit of the dust density at the mean density: each density contributes
+ * its mass fraction times rho / rho_mean.
  *
+ * @param coagulation_boost Factor on the coagulation rate (1 = none).
  * @param kernel Output: averaged kernel (cm^3/s), [i][j] for i < j.
  * @param rate_product Output: averaged kernel x product (g cm^3/s).
  */
 static inline void kiara_dust_lognormal_operator(
     const struct kiara_dust_collision_grid *grid, const double grain_density,
-    const enum kiara_dust_material material,
-    const double mean_over_rho0, const double upper_over_rho0,
-    const double rho0_cgs, const double T_mean, const double T_min,
-    const double T_warm, const double mach,
+    const enum kiara_dust_material material, const double mean_over_rho0,
+    const double upper_over_rho0, const double rho0_cgs, const double T_mean,
+    const double T_min, const double T_warm, const double mach,
+    const double coagulation_boost,
     double kernel[KIARA_DUST_N_BINS][KIARA_DUST_N_BINS],
     double rate_product[KIARA_DUST_N_BINS][KIARA_DUST_N_BINS]
                        [KIARA_DUST_N_BINS]) {
@@ -103,9 +105,9 @@ static inline void kiara_dust_lognormal_operator(
         double coagulation_rate = 0.;
         for (int q = 0; q < KIARA_DUST_SPEED_NODES; q++) {
           const double speed = scale * u_node[q];
-          const double rate =
-              weight[d] * ratio[d] * u_weight[q] * area * speed;
+          double rate = weight[d] * ratio[d] * u_weight[q] * area * speed;
           if (speed < 2.e5) {
+            rate *= coagulation_boost;
             coagulation_rate += rate;
           } else {
             for (int k = 0; k < KIARA_DUST_N_BINS; k++) fragments[k] = 0.;
@@ -134,9 +136,8 @@ static inline void kiara_dust_lognormal_operator(
 static inline void kiara_dust_lognormal_table_build(
     struct kiara_dust_lognormal_table *table,
     const struct kiara_dust_collision_grid *grid, const double grain_density,
-    const double upper_over_rho0,
-    const double rho0_cgs, const double T_min, const double T_warm,
-    const double mach) {
+    const double upper_over_rho0, const double rho0_cgs, const double T_min,
+    const double T_warm, const double mach, const double coagulation_boost) {
 
   const int n_rho = KIARA_DUST_LOGNORMAL_TABLE_DENSITIES;
   const int n_T = KIARA_DUST_LOGNORMAL_TABLE_TEMPERATURES;
@@ -160,9 +161,9 @@ static inline void kiara_dust_lognormal_table_build(
       for (int m = 0; m < KIARA_DUST_N_MATERIALS; m++) {
         const size_t cell = kiara_dust_lognormal_cell(d, t, m);
         kiara_dust_lognormal_operator(
-            grid, grain_density, (enum kiara_dust_material)m,
-            mean_over_rho0, upper_over_rho0, rho0_cgs,
-            T_mean, T_min, T_warm, mach,
+            grid, grain_density, (enum kiara_dust_material)m, mean_over_rho0,
+            upper_over_rho0, rho0_cgs, T_mean, T_min, T_warm, mach,
+            coagulation_boost,
             (double(*)[KIARA_DUST_N_BINS])(table->kernel + cell * pairs),
             (double(*)[KIARA_DUST_N_BINS][KIARA_DUST_N_BINS])(
                 table->rate_product + cell * pairs * KIARA_DUST_N_BINS));
