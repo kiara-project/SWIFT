@@ -428,6 +428,10 @@ struct black_holes_props {
   /*! Feedback time-scale in units of the accretion time-scale */
   float feedback_time_factor;
 
+  /*! If > 0, the feedback time-scale is instead this many halo free-fall
+   * times at 200 x the critical density, pi / (sqrt(800) H(z)) */
+  float feedback_time_halo_factor;
+
   /*! Magnetic flux of the torque-fed ADAF inflow relative to a magnetically
    * arrested disk; sets its jet efficiency and jet spin-down (the Bondi
    * share is always a MAD) */
@@ -1708,20 +1712,30 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
       params, "ObsidianAGN:feedback_time_factor", 10.f);
   if (bp->feedback_time_factor <= 0.f)
     error("ObsidianAGN:feedback_time_factor must be > 0.");
+  bp->feedback_time_halo_factor = parser_get_opt_param_float(
+      params, "ObsidianAGN:feedback_time_halo_factor", 0.f);
+  if (bp->feedback_time_halo_factor < 0.f)
+    error("ObsidianAGN:feedback_time_halo_factor must be >= 0.");
+  char fb_time_str[100];
+  if (bp->feedback_time_halo_factor > 0.f)
+    snprintf(fb_time_str, sizeof(fb_time_str),
+             "%g x the halo free-fall time pi/(sqrt(800) H(z))",
+             bp->feedback_time_halo_factor);
+  else
+    snprintf(fb_time_str, sizeof(fb_time_str),
+             "%g x the accretion time-scale", bp->feedback_time_factor);
   if (engine_rank == 0 && bp->jet_reservoir_decay == 1)
     message(
         "The jet mass reservoir decays on the accretion time-scale "
         "(tdyn / dynamical_time_factor)");
   if (engine_rank == 0 && bp->jet_reservoir_decay == 2)
-    message(
-        "The jet mass reservoir decays on the feedback time-scale (%g x the "
-        "accretion time-scale)",
-        bp->feedback_time_factor);
+    message("The jet mass reservoir decays on the feedback time-scale (%s)",
+            fb_time_str);
   if (engine_rank == 0 && bp->adaf_energy_reservoir)
     message(
         "ADAF energy the gas cannot take up is kept, decaying on the feedback "
-        "time-scale (%g x the accretion time-scale)",
-        bp->feedback_time_factor);
+        "time-scale (%s)",
+        fb_time_str);
 
   bp->adaf_wind_speed = parser_get_opt_param_float(
       params, "ObsidianAGN:adaf_wind_speed_km_s", 0.f);

@@ -314,6 +314,7 @@ ObsidianAGN:
   jet_reservoir_decay:                  0             # decay of the jet mass reservoir (decayed mass not launched): 0 = none, 1 = on the accretion time-scale (t_dyn / dynamical_time_factor), 2 = on the feedback time-scale
   adaf_energy_reservoir:                0             # 1 = ADAF energy the gas cannot take up (above the kick/temperature caps) is kept for later steps, decaying on the feedback time-scale
   feedback_time_factor:                 10.           # feedback time-scale in units of the accretion time-scale (jet_reservoir_decay 2, adaf_energy_reservoir)
+  feedback_time_halo_factor:            0.            # if > 0, feedback time-scale = this x the halo free-fall time pi/(sqrt(800) H(z)) instead
   jet_velocity_scaling_with_BH_mass:    0.0             # Scaling of jet_velocity with MBH for MBH>1e9
   lum_thresh_always_jet_1e45_erg_s:     1.0             # If BH accr rate gives a luminosity above this in units of 10^45 erg/s, always launch a jet
   jet_decouple_time_factor:             2.e-4

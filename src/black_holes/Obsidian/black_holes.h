@@ -2187,15 +2187,22 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
   bp->v_kick = get_black_hole_wind_speed(props, phys_const, bp);
 
   /* Accretion time-scale (the accretion disk drains on it) and feedback
-   * time-scale (feedback_time_factor times longer) */
+   * time-scale (feedback_time_factor times longer, or with
+   * feedback_time_halo_factor > 0 that many halo free-fall times) */
   const double accretion_rate_inv =
       (tdyn_inv < FLT_MAX)
           ? tdyn_inv * ((props->inverse_dynamical_time_factor > 0.f)
                             ? props->inverse_dynamical_time_factor
                             : 1.f)
           : 0.;
+  /* Free-fall time of a halo at 200 x the critical density,
+   * sqrt(3 pi / (32 G 200 rho_crit)) = pi / (sqrt(800) H(z)), independent
+   * of the halo mass */
   const double feedback_rate_inv =
-      accretion_rate_inv / props->feedback_time_factor;
+      (props->feedback_time_halo_factor > 0.f)
+          ? cosmo->H * sqrt(800.) /
+                (M_PI * props->feedback_time_halo_factor)
+          : accretion_rate_inv / props->feedback_time_factor;
 
   /* ADAF energy kept from earlier steps decays on the feedback time-scale,
    * also when the BH is not in the ADAF state */
