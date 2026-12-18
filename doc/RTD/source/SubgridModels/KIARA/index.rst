@@ -71,11 +71,10 @@ The source parameters are ``KIARAFeedback:dust_SNII_a0_micron`` (0.1),
 masses and subsequent size distributions remain independent. The 100 Myr
 stellar-age split between the SNII and AGB channels is an approximation.
 
-The mass that condenses is set by the efficiencies
-``KIARAFeedback:dust_SNII_carbon_efficiency`` (0.15),
-``dust_SNII_silicate_efficiency`` (0.15), ``dust_AGB_carbon_efficiency`` (0.2)
-and ``dust_AGB_silicate_efficiency`` (0.2), the Simba (Li et al. 2019) values;
-``dust_boost_factor`` multiplies both SNII efficiencies. SNII ejecta condense
+The mass that condenses is set by the condensation efficiencies of Simba (Li
+et al. 2019): 0.15 for SNII ejecta (times ``KIARAFeedback:dust_boost_factor``)
+and 0.2 for AGB ejecta, except that the carbon efficiency of C-rich AGB ejecta
+is ``KIARAFeedback:dust_AGB_carbon_efficiency`` (default 0.2). SNII ejecta condense
 each element with its material's efficiency. AGB ejecta (C/O > 1 by number,
 tested on the ejecta including the unprocessed envelope with the star's own
 metals) condense only the excess carbon, C - 0.75 O, with the carbon
@@ -127,22 +126,15 @@ the same rate, which crackle's rates give for 0.1 micron grains:
 * sputtering: every grain is eroded by the same
   ``da = 0.1 micron dt / t_sput(0.1 micron)``; grains smaller than ``da`` are
   destroyed;
-* SN shocks: every grain loses the fraction of its mass that the
-  (size-independent) shock destruction removes; or, with
-  ``KIARACooling:dust_shock_destruction_model: 1``, the same total is taken
+* SN shocks: the mass that the shock destruction removes (the fraction
+  ``dust_destruction_eff`` of the shocked dust, in each material) is taken
   with the size-dependent efficiency of Hirashita & Aoyama (2019, equation
   10), :math:`\epsilon(a) = 1 - \exp(-0.1 \times 0.1\,\mu{\rm m}/a)`: the
   grains of radius :math:`a` lose a mass fraction proportional to
   :math:`\epsilon(a)` (at most all of it), keeping their number, so mostly
-  the small grains are destroyed. With the size-independent loss, repeated
-  destruction and regrowth by accretion (which adds the same ``da`` to every
-  grain) moves the dust from large to small grains; the size-dependent loss
-  works the other way and needs shattering to balance it.
-  ``KIARACooling:dust_destruction_eff_carbon`` (default
-  ``dust_destruction_eff``) sets a separate efficiency for the carbonaceous
-  dust: amorphous carbon grains are destroyed about three times more
-  efficiently than silicates in 100 km/s shocks, and survive about five times
-  less long (Bocchio et al. 2014).
+  the small grains are destroyed. This works against the shift to small
+  grains of repeated destruction and regrowth by accretion (which adds the
+  same ``da`` to every grain), and needs shattering to balance it.
 
 In the subgrid ISM, crackle grows dust at the density and temperature of the
 cold phase, for the cold mass fraction :math:`f_c` of each step, and only when
@@ -155,37 +147,28 @@ of the dust of MW-like galaxies at z = 0 in this warm gas, with little
 coagulation to balance the small grains that growth makes.
 
 ``KIARACooling:dust_carbon_growth_Z_threshold`` (:math:`Z_c` in solar units,
-default 0 for none) slows the accretion growth of carbon dust in metal-poor
-gas by :math:`S = 1/(1 + (Z_c/Z)^4)`, with :math:`Z` the gas and dust
-metallicity; silicate growth is unchanged. In weakly shielded, metal-poor
+default 0.3; 0 for none) slows the accretion growth of carbon dust in
+metal-poor gas by :math:`S = 1/(1 + \exp((Z_c - Z)/\Delta Z))`, with
+:math:`Z` the gas and dust metallicity and :math:`\Delta Z`
+``KIARACooling:dust_carbon_growth_Z_width`` (default 0.025); silicate growth
+is unchanged. In weakly shielded, metal-poor
 clouds the accreted carbon mantles are thought to be photo-processed and
 eroded rather than kept (Jones et al. 2013), and the dust of the SMC is
 carbon-poor and silicate-dominated (Weingartner & Draine 2001). Without it,
 the carbon share of the dust rises towards low metallicity, which makes the
 extinction curves of SMC-mass galaxies the flattest instead of the steepest.
-``KIARACooling:dust_carbon_growth_Z_width`` (:math:`\Delta Z` in solar units,
-default 0) replaces the power law by a logistic,
-:math:`S = 1/(1 + \exp((Z_c - Z)/\Delta Z))`, which switches carbon growth on
-over a chosen width around :math:`Z_c`, as accretion runs away once its time
-scale falls below the cycling time of the ISM (the critical metallicity of
-Asano et al. 2013). The power law is itself a logistic in :math:`\ln Z`, of
-width 1/4, too broad to separate LMC- from SMC-like galaxies.
-``KIARACooling:dust_carbon_growth_tau_threshold`` (:math:`\tau_c`, default 0
-for none) ties the same suppression to the shielding of the gas rather than
-its metallicity: the carbon accretion rate is multiplied by
-:math:`S = 1/(1 + (\tau_c/\tau_d)^2)`, with :math:`\tau_d` the Lyman-Werner
-dust optical depth of the H2 shielding column (the one that attenuates the
-photodissociation of H2 by the ISRF). Since :math:`\tau_d` grows roughly as
-:math:`Z^2` (more metals, and more of them in dust), :math:`S` falls about as
-steeply as the metallicity threshold, while dense, dusty gas can still grow
-carbon. If both are set, both apply.
+The logistic switches carbon growth on over a narrow range around
+:math:`Z_c`, as accretion runs away once its time scale falls below the
+cycling time of the ISM (the critical metallicity of Asano et al. 2013); a
+power law in :math:`Z_c/Z` is too broad to separate LMC- from SMC-like
+galaxies.
 ``KIARACooling:dust_carbon_growth_boost`` (default 1) multiplies the carbon
 accretion growth rate, on top of :math:`S`, so that well above :math:`Z_c`
 carbon grows that many times faster: the carbon share of the dust then rises
 with metallicity, towards the roughly one third of the Milky Way's dust
 (Draine 2003).
 
-With ``KIARACooling:dust_aromatisation_time_Myr`` > 0, each gas particle also
+With ``KIARACooling:dust_aromatisation_time_Myr`` > 0 (default 10), each gas particle also
 tracks the aromatic share :math:`f` of its carbonaceous dust, the carrier of
 the 2175 A extinction bump (snapshot field ``DustAromaticFractions``). Carbon
 dust from AGB stars and carbon accreted in the ISM are taken to be aliphatic
@@ -194,12 +177,12 @@ carbon at the rate :math:`df/dt = (1 - f)\,G_0/\tau`, with :math:`G_0` the
 particle's radiation field in Habing units and :math:`\tau` the parameter
 (e.g. Jones et al. 2013; Hirashita & Murga 2020). New carbon dilutes
 :math:`f`, destruction and collisions leave it unchanged, and it moves with
-the carbon dust in diffusion and wind mixing. With 0 (the default) it is not
-tracked and all carbon dust counts as aromatic.
+the carbon dust in diffusion and wind mixing. With 0 it is not tracked and
+all carbon dust counts as aromatic.
 
 Because the aromatisation time is short compared with the lifetime of the
 carbon dust, :math:`f` alone saturates near 1 at all metallicities.
-``KIARACooling:dust_aromatic_balance_G0`` (:math:`G_*`, default 0) adds a
+``KIARACooling:dust_aromatic_balance_G0`` (:math:`G_*`, default 1; 0 for none) adds a
 reversion of aromatic carbon in the subgrid ISM at the rate :math:`G_*/\tau`
 (e.g. hydrogenation and aliphatic mantles in the dense ISM, Jones et al.
 2013), so that :math:`f` relaxes on the time :math:`\tau/(G_0 + G_*)` to
@@ -207,7 +190,7 @@ reversion of aromatic carbon in the subgrid ISM at the rate :math:`G_*/\tau`
 metallicity.
 
 ``KIARACooling:dust_aromatic_Z_threshold`` (:math:`Z_c` in solar units,
-default 0 for none) suppresses the aromatic share in metal-poor gas, as in the
+default 0.15; 0 for none) suppresses the aromatic share in metal-poor gas, as in the
 PAH deficit of metal-poor galaxies (Draine et al. 2007; Rémy-Ruyer et al.
 2015): a fraction :math:`1 - S(Z)` of the UV processing reverts aromatic
 carbon instead of forming it, with :math:`S = 1/(1 + (Z_c/Z)^4)` and
@@ -237,29 +220,33 @@ Grain collisions
 
 Grain-grain collisions move dust between the bins without changing its mass
 (Li et al. 2021, section 2.5.3). The grains are coupled to the turbulence of
-the gas, with a velocity dispersion (Li et al., equation 15)
+the gas, a Kolmogorov cascade whose largest eddies move at Mach number
+:math:`M`, with the velocity dispersion of Hirashita & Aoyama (2019,
+equation 18)
 
 .. math::
-   \sigma_{\rm gr} = 0.06\,{\rm km\,s^{-1}} \left(\frac{v_J}{c_s}\right)^2
-   \frac{a}{0.1\,\mu{\rm m}} \left(\frac{n}{1\,{\rm cm^{-3}}}\right)^{-1/2}
-   \frac{\rho_{\rm gr}}{2.4\,{\rm g\,cm^{-3}}},
+   \sigma_{\rm gr} = 1.1\,{\rm km\,s^{-1}}\, M^{3/2}
+   \left(\frac{a}{0.1\,\mu{\rm m}}\right)^{1/2}
+   \left(\frac{T}{10^4\,{\rm K}}\right)^{1/4}
+   \left(\frac{n_{\rm H}}{1\,{\rm cm^{-3}}}\right)^{-1/4}
+   \left(\frac{\rho_{\rm gr}}{3.5\,{\rm g\,cm^{-3}}}\right)^{1/2}.
 
-where :math:`v_J = 0.7\,(L_J/1\,{\rm pc})^{1/2}` km/s is the turbulent
-velocity at the Jeans length :math:`L_J`. Every step, each bin gets a velocity
+:math:`M` is ``KIARACooling:dust_grain_velocity_mach_cold`` (1) in the cold
+phase and ``dust_grain_velocity_mach_warm`` (3) in the warm phase and in ISM
+gas without a cold phase, the values Hirashita & Aoyama adopt for dense clouds
+and for shattering in the diffuse ISM. Every step, each bin gets a velocity
 whose components are drawn from a Gaussian of dispersion
 :math:`\sigma_{\rm gr}/\sqrt{3}` (reproducibly, from the particle ID and the
-time). Pairs of grains slower than the sticking threshold of Hirashita & Yan
-(2009, equation 8) coagulate; pairs faster than 2 km/s shatter, into
+time). Pairs of grains slower than 2 km/s coagulate; faster pairs shatter, into
 fragments with a :math:`a^{-3.3}` spectrum following Hirashita & Yan (2009),
 section 2.3. The material constants are those of Hirashita & Yan's table 2
 (quartz for silicates, graphite for carbonaceous grains), with the common
 grain density ``KIARACooling:dust_grain_density`` (2.4 g/cm^3). Grains only
 collide with grains of the same material.
 
-The cascade of Larson's law up to the Jeans length only makes sense in the
-ISM: in diffuse gas the Jeans length is many kpc and the formula gives grains
-in the circumgalactic and intergalactic medium hundreds of km/s, which grinds
-them below the smallest bin. So the collisions only happen above the density
+The turbulent cascade only makes sense in the ISM: in diffuse gas it gives
+grains in the circumgalactic and intergalactic medium speeds that grind them
+below the smallest bin. So the collisions only happen above the density
 threshold of the subgrid ISM (``KIARACooling:subgrid_threshold_n_H_cgs``, with
 more than 100 times the mean baryon density), and the grain velocities are at
 most ``KIARACooling:dust_collision_velocity_cap`` (1) times the velocity
@@ -268,8 +255,7 @@ velocity shear :math:`S` of the Smagorinsky diffusion (no cap if diffusion is
 off; 0 also switches the cap off).
 
 In the subgrid ISM, the collisions happen by default in the cold phase, at the
-density and temperature that crackle uses. There Li et al.'s grain velocities
-are far below the 2 km/s shattering threshold, so the grains only coagulate.
+density and temperature that crackle uses, where the grains mostly coagulate.
 With ``KIARACooling:dust_collision_phases: 1``, the dust spends the cold mass
 fraction :math:`f_c` of each step at cold-phase conditions and the rest at
 warm-phase conditions, as grains cycling between the phases would. The warm
@@ -315,24 +301,6 @@ molecular fraction and the coagulation rate (which scales with the dust-to-gas
 ratio) rise with metallicity, so this coagulates the dust of metal-rich galaxies
 fastest. No new parameters.
 
-``KIARACooling:dust_grain_velocity_model: 1`` replaces Li et al.'s velocities
-by those of Hirashita & Aoyama (2019, equation 18), for grains coupled to a
-Kolmogorov cascade whose largest eddies move at Mach number :math:`M`:
-
-.. math::
-   \sigma_{\rm gr} = 1.1\,{\rm km\,s^{-1}}\, M^{3/2}
-   \left(\frac{a}{0.1\,\mu{\rm m}}\right)^{1/2}
-   \left(\frac{T}{10^4\,{\rm K}}\right)^{1/4}
-   \left(\frac{n_{\rm H}}{1\,{\rm cm^{-3}}}\right)^{-1/4}
-   \left(\frac{\rho_{\rm gr}}{3.5\,{\rm g\,cm^{-3}}}\right)^{1/2}.
-
-:math:`M` is ``KIARACooling:dust_grain_velocity_mach_cold`` (1) in the cold
-phase and ``dust_grain_velocity_mach_warm`` (3) in the warm phase and in ISM
-gas without a cold phase, the values Hirashita & Aoyama adopt for dense clouds
-and for shattering in the diffuse ISM. Larson's law makes the velocities of
-grains deep in the cascade, whose stopping time is short, much smaller than
-the Kolmogorov form, by 10 to 100 times in the ISM.
-
 ``KIARACooling:dust_coagulation`` and ``KIARACooling:dust_shattering`` (both 1
 by default) switch the two processes. Grains stick whenever they are slower than the
 2 km/s shattering threshold, as Hirashita & Aoyama (2019) assume for dense
@@ -340,15 +308,15 @@ clouds. (The Hirashita & Yan 2009 sticking threshold that Li et al. adopt,
 0.003 to 0.03 km/s, is far below the cold-phase grain velocities of 0.03 to
 0.3 km/s, so that almost no grains would coagulate.)
 
-``KIARACooling:dust_coagulation_boost`` (default 1) multiplies the coagulation
-rate in every phase. In this scheme grains coagulate only with grains of the
+``KIARACooling:dust_coagulation_boost`` (default 1; needs
+``dust_collision_phases`` 4) multiplies the coagulation rate in the molecular
+clouds, where grains with ice mantles stick at higher speeds (Ormel et al.
+2009), so that faster coagulation follows the molecular fraction, which is low
+in metal-poor dwarfs. In this scheme grains coagulate only with grains of the
 same material and of a different size bin, which leaves out carbon-silicate
 and same-size collisions; superparticle models with one radius per particle
 calibrate their coagulation up by a much larger factor (x22 in CosmicGrain,
-Huscher & Finlator 2026). With ``KIARACooling:dust_coagulation_boost_molecular``
-1 (default 0; needs ``dust_collision_phases`` 4) the factor applies only in the
-molecular clouds, so that faster coagulation follows the molecular fraction,
-which is low in metal-poor dwarfs.
+Huscher & Finlator 2026).
 
 Transport
 ---------
@@ -371,8 +339,7 @@ Validation
 
 ``make check`` runs the stand-alone checks with 6 bins: the grid, the source
 spectra, the radius transport (growth, sputtering), the bins kept consistent
-with the element dust, the SN shock shrink, and the grain collisions (Li et
-al. Eq. 15 and Hirashita & Yan Eq. 8 against their published forms, single
+with the element dust, the SN shock shrink, and the grain collisions (Hirashita & Aoyama Eq. 18 against its published form, single
 pair rates, conservation of each material's mass, coagulation moving mass to
 larger grains and shattering to smaller ones). Run
 ``python3 tests/testKIARADustGrid.py`` to compile and run them with 2, 3, 6,

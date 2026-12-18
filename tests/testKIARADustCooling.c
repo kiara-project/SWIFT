@@ -149,27 +149,8 @@ static void check_aromatic_update(void) {
   assert(approx(kiara_dust_aromatic_update(.8, 1., 1., 0., log(2.)), .4, 1.e-14));
 }
 
-/* Li et al. (2021), Eq. 15, and Hirashita & Yan (2009), Eq. 8, evaluated
- * here from their published forms */
+/* Grain velocities */
 static void check_velocities(void) {
-  const double pi = 3.14159265358979323846, G = 6.67430e-8, m_H = 1.6735575e-24,
-               pc = 3.0856775814913673e18;
-  const double cases[3][4] = {/* a (cm), n (cm^-3), c_s (cm/s), rho_gr */
-                              {1.e-5, 1., 1.e5, 2.4},
-                              {3.e-6, 100., 3.e4, 3.3},
-                              {1.e-4, .1, 1.5e6, 2.2}};
-  for (int k = 0; k < 3; ++k) {
-    const double a = cases[k][0], n = cases[k][1], c = cases[k][2],
-                 rho_gr = cases[k][3];
-    const double rho = n * m_H;
-    const double L_J = .5 * sqrt(pi * c * c / (G * rho));
-    const double v_J = .7e5 * sqrt(L_J / pc);
-    const double sigma = .06e5 * (v_J / c) * (v_J / c) * (a / 1.e-5) *
-                         pow(n, -.5) * (rho_gr / 2.4);
-    assert(approx(kiara_dust_collision_velocity_dispersion(a, rho, c, rho_gr),
-                  sigma, 1.e-12));
-  }
-
   /* Hirashita & Aoyama (2019), Eq. 18: 1.1 M^{3/2} km/s at their reference
    * point, and the published scalings */
   assert(approx(kiara_dust_collision_velocity_ha19(1.e-5, 1., 1.e4, 1., 3.5),

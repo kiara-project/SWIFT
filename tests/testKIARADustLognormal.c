@@ -59,7 +59,7 @@ static void check_collisions(const struct kiara_dust_collision_grid *grid,
   const double grain_density = 2.4;
   double kernel[N][N], rate_product[N][N][N];
   kiara_dust_lognormal_operator(grid, grain_density, material, mean, upper,
-                                rho0, T_mean, T_min, T_warm, mach, 1., kernel,
+                                rho0, T_mean, T_min, T_warm, mach, kernel,
                                 rate_product);
   double mc_kernel[N][N] = {{0.}}, mc_rate_product[N][N][N] = {{{0.}}};
   const int samples = 50000;

@@ -1825,29 +1825,21 @@ void feedback_props_init(struct feedback_props *fp,
   const float dust_boost_factor = parser_get_opt_param_float(
       params, "KIARAFeedback:dust_boost_factor", 1.f);
 
-  /* Condensation efficiencies of each channel and material (defaults: Simba,
-   * Li+2019). The carbon efficiency of C-rich AGB stars applies to the excess
+  /* Condensation efficiencies (Simba, Li+2019): 0.15 for SNII and 0.2 for AGB
+   * stars. The carbon efficiency of C-rich AGB stars applies to the excess
    * carbon C - 0.75 O; the others to each element's ejected mass. */
-  const double SNII_carbon = parser_get_opt_param_double(
-      params, "KIARAFeedback:dust_SNII_carbon_efficiency", 0.15);
-  const double SNII_silicate = parser_get_opt_param_double(
-      params, "KIARAFeedback:dust_SNII_silicate_efficiency", 0.15);
   const double AGB_carbon = parser_get_opt_param_double(
       params, "KIARAFeedback:dust_AGB_carbon_efficiency", 0.2);
-  const double AGB_silicate = parser_get_opt_param_double(
-      params, "KIARAFeedback:dust_AGB_silicate_efficiency", 0.2);
-  if (SNII_carbon < 0. || SNII_silicate < 0. || AGB_carbon < 0. ||
-      AGB_silicate < 0.)
-    error("KIARAFeedback: dust condensation efficiencies must be >= 0");
+  if (AGB_carbon < 0.)
+    error("KIARAFeedback:dust_AGB_carbon_efficiency must be >= 0");
 
   for (int d = 0; d < dust_element_count; d++) {
     fp->delta_AGBCOG1[d] = 0.0;
-    fp->delta_AGBCOL1[d] = AGB_silicate;
-    fp->delta_SNII[d] = SNII_silicate * dust_boost_factor;
+    fp->delta_AGBCOL1[d] = 0.2;
+    fp->delta_SNII[d] = 0.15 * dust_boost_factor;
   }
   fp->delta_AGBCOG1[dust_element_C] = AGB_carbon;
   fp->delta_AGBCOL1[dust_element_C] = 0.0;
-  fp->delta_SNII[dust_element_C] = SNII_carbon * dust_boost_factor;
 #endif
 
   /* chem5 operation modes ------------------------------------------------- */
@@ -2104,7 +2096,8 @@ void feedback_props_init(struct feedback_props *fp,
   }
   fp->dust_aromatic_tracking =
       parser_get_opt_param_double(
-          params, "KIARACooling:dust_aromatisation_time_Myr", 0.) > 0.;
+          params, "KIARACooling:dust_aromatisation_time_Myr", 10.) >
+      0.; /* the default of cooling_io.h */
 #endif
 #endif
 

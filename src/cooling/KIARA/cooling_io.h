@@ -71,8 +71,6 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_coagulation);
   io_write_attribute_d(h_grp, "KIARA dust coagulation boost",
                        cooling->dust_coagulation_boost);
-  io_write_attribute_i(h_grp, "KIARA dust coagulation boost molecular only",
-                       cooling->dust_coagulation_boost_molecular);
   io_write_attribute_i(h_grp, "KIARA dust shattering",
                        cooling->dust_shattering);
   io_write_attribute_d(h_grp, "KIARA dust grain density [g/cm^3]",
@@ -81,16 +79,10 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_collision_velocity_cap);
   io_write_attribute_i(h_grp, "KIARA dust collision phases",
                        cooling->dust_collision_phases);
-  io_write_attribute_i(h_grp, "KIARA dust grain velocity model",
-                       cooling->dust_grain_velocity_model);
   io_write_attribute_d(h_grp, "KIARA dust grain velocity Mach number cold",
                        cooling->dust_grain_velocity_mach_cold);
   io_write_attribute_d(h_grp, "KIARA dust grain velocity Mach number warm",
                        cooling->dust_grain_velocity_mach_warm);
-  io_write_attribute_i(h_grp, "KIARA dust shock destruction model",
-                       cooling->dust_shock_destruction_model);
-  io_write_attribute_d(h_grp, "KIARA dust carbon destruction efficiency",
-                       cooling->dust_destruction_eff_carbon);
   io_write_attribute_d(h_grp, "KIARA dust aromatisation time at G0=1 [Myr]",
                        cooling->dust_aromatisation_time_Myr);
   io_write_attribute_d(h_grp, "KIARA dust aromatic balance G0",
@@ -105,8 +97,6 @@ __attribute__((always_inline)) INLINE static void cooling_write_flavour(
                        cooling->dust_carbon_growth_Z_width);
   io_write_attribute_d(h_grp, "KIARA dust carbon growth boost",
                        cooling->dust_carbon_growth_boost);
-  io_write_attribute_d(h_grp, "KIARA dust carbon growth tau threshold",
-                       cooling->dust_carbon_growth_tau_threshold);
 #endif
 }
 #endif
@@ -640,23 +630,19 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
   if (cooling->dust_collision_phases >= 3)
     error("KIARACooling:dust_collision_phases 3 and 4 need the dust size bins");
 #endif
-  /* The coagulation boost only in the molecular clouds of
-   * dust_collision_phases 4 */
-  cooling->dust_coagulation_boost_molecular = parser_get_opt_param_int(
-      parameter_file, "KIARACooling:dust_coagulation_boost_molecular", 0);
-  if (cooling->dust_coagulation_boost_molecular != 0 &&
-      cooling->dust_coagulation_boost_molecular != 1)
-    error("KIARACooling:dust_coagulation_boost_molecular must be 0 or 1");
-  if (cooling->dust_coagulation_boost_molecular &&
+  /* The coagulation boost applies in the molecular clouds of
+   * dust_collision_phases 4 only, where ice-mantled grains stick at higher
+   * speeds (Ormel et al. 2009) */
+  if (cooling->dust_coagulation_boost != 1. &&
       cooling->dust_collision_phases != 4)
     error(
-        "KIARACooling:dust_coagulation_boost_molecular needs "
-        "KIARACooling:dust_collision_phases 4");
+        "KIARACooling:dust_coagulation_boost applies in the molecular clouds "
+        "and needs KIARACooling:dust_collision_phases 4");
 #if COOLING_GRACKLE_MODE < 2
-  if (cooling->dust_coagulation_boost_molecular)
+  if (cooling->dust_coagulation_boost != 1.)
     error(
-        "KIARACooling:dust_coagulation_boost_molecular needs H2 "
-        "(COOLING_GRACKLE_MODE >= 2)");
+        "KIARACooling:dust_coagulation_boost applies in the molecular clouds "
+        "and needs H2 (COOLING_GRACKLE_MODE >= 2)");
 #endif
   /* The top of the lognormal of dust_collision_phases 3 and 4 is the
    * star-forming gas of the lognormal star formation: its critical density (rho
@@ -672,11 +658,6 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
       units_cgs_conversion_factor(us, UNIT_CONV_DENSITY);
   cooling->dust_dense_cloud_T_min = parser_get_opt_param_double(
       parameter_file, "SPH:minimal_temperature", 0.); /* internal units */
-  cooling->dust_grain_velocity_model = parser_get_opt_param_int(
-      parameter_file, "KIARACooling:dust_grain_velocity_model", 0);
-  if (cooling->dust_grain_velocity_model != 0 &&
-      cooling->dust_grain_velocity_model != 1)
-    error("KIARACooling:dust_grain_velocity_model must be 0 or 1");
   cooling->dust_grain_velocity_mach_cold = parser_get_opt_param_double(
       parameter_file, "KIARACooling:dust_grain_velocity_mach_cold", 1.);
   cooling->dust_grain_velocity_mach_warm = parser_get_opt_param_double(
@@ -686,55 +667,36 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
       !isfinite(cooling->dust_grain_velocity_mach_cold) ||
       !isfinite(cooling->dust_grain_velocity_mach_warm))
     error("KIARACooling:dust_grain_velocity_mach_cold/warm must be positive");
-  cooling->dust_shock_destruction_model = parser_get_opt_param_int(
-      parameter_file, "KIARACooling:dust_shock_destruction_model", 0);
-  if (cooling->dust_shock_destruction_model != 0 &&
-      cooling->dust_shock_destruction_model != 1)
-    error("KIARACooling:dust_shock_destruction_model must be 0 or 1");
-  cooling->dust_destruction_eff_carbon = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_destruction_eff_carbon",
-      cooling->dust_destruction_eff);
-  /* crackle reads 0 as dust_destruction_eff */
-  if (!(cooling->dust_destruction_eff_carbon > 0. ||
-        cooling->dust_destruction_eff_carbon ==
-            cooling->dust_destruction_eff) ||
-      !isfinite(cooling->dust_destruction_eff_carbon))
-    error("KIARACooling:dust_destruction_eff_carbon must be positive");
   cooling->dust_aromatisation_time_Myr = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_aromatisation_time_Myr", 0.);
+      parameter_file, "KIARACooling:dust_aromatisation_time_Myr", 10.);
   if (!(cooling->dust_aromatisation_time_Myr >= 0.) ||
       !isfinite(cooling->dust_aromatisation_time_Myr))
     error("KIARACooling:dust_aromatisation_time_Myr must be >= 0");
   cooling->dust_aromatic_balance_G0 = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_aromatic_balance_G0", 0.);
+      parameter_file, "KIARACooling:dust_aromatic_balance_G0", 1.);
   if (!(cooling->dust_aromatic_balance_G0 >= 0.) ||
       !isfinite(cooling->dust_aromatic_balance_G0))
     error("KIARACooling:dust_aromatic_balance_G0 must be >= 0");
   cooling->dust_aromatic_Z_threshold = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_aromatic_Z_threshold", 0.);
+      parameter_file, "KIARACooling:dust_aromatic_Z_threshold", 0.15);
   if (!(cooling->dust_aromatic_Z_threshold >= 0.) ||
       !isfinite(cooling->dust_aromatic_Z_threshold))
     error("KIARACooling:dust_aromatic_Z_threshold must be >= 0");
   cooling->dust_carbon_growth_Z_threshold = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_carbon_growth_Z_threshold", 0.);
+      parameter_file, "KIARACooling:dust_carbon_growth_Z_threshold", 0.3);
   if (!(cooling->dust_carbon_growth_Z_threshold >= 0.) ||
       !isfinite(cooling->dust_carbon_growth_Z_threshold))
     error("KIARACooling:dust_carbon_growth_Z_threshold must be >= 0");
   cooling->dust_carbon_growth_Z_width = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_carbon_growth_Z_width", 0.);
-  if (!(cooling->dust_carbon_growth_Z_width >= 0.) ||
+      parameter_file, "KIARACooling:dust_carbon_growth_Z_width", 0.025);
+  if (!(cooling->dust_carbon_growth_Z_width > 0.) ||
       !isfinite(cooling->dust_carbon_growth_Z_width))
-    error("KIARACooling:dust_carbon_growth_Z_width must be >= 0");
+    error("KIARACooling:dust_carbon_growth_Z_width must be positive");
   cooling->dust_carbon_growth_boost = parser_get_opt_param_double(
       parameter_file, "KIARACooling:dust_carbon_growth_boost", 1.);
   if (!(cooling->dust_carbon_growth_boost > 0.) ||
       !isfinite(cooling->dust_carbon_growth_boost))
     error("KIARACooling:dust_carbon_growth_boost must be positive");
-  cooling->dust_carbon_growth_tau_threshold = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_carbon_growth_tau_threshold", 0.);
-  if (!(cooling->dust_carbon_growth_tau_threshold >= 0.) ||
-      !isfinite(cooling->dust_carbon_growth_tau_threshold))
-    error("KIARACooling:dust_carbon_growth_tau_threshold must be >= 0");
 #endif
 
   /* Dust grows by accretion only in a cold phase colder than this */
@@ -762,18 +724,7 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
 
   cooling->dust_growth_densref = parser_get_opt_param_double(
       parameter_file, "KIARACooling:dust_growth_densref", 2.3e-20);
-
-  /* The growth time-scale is fixed at 1 Gyr at dust_growth_densref, since only
-   * their product sets it; an old tauref must be folded into densref */
-  const double dust_growth_tauref = parser_get_opt_param_double(
-      parameter_file, "KIARACooling:dust_growth_tauref", 1.0);
-  if (dust_growth_tauref != 1.0)
-    error(
-        "KIARACooling:dust_growth_tauref is no longer used: the dust growth "
-        "time-scale is 1 Gyr at dust_growth_densref. Remove it and set "
-        "dust_growth_densref to %g (densref x tauref) for the same growth.",
-        cooling->dust_growth_densref * dust_growth_tauref);
-  cooling->dust_growth_tauref = 1.0;
+  /* The growth time-scale is 1 Gyr at dust_growth_densref */
 
   cooling->cold_ISM_frac = parser_get_opt_param_double(
       parameter_file, "KIARACooling:cold_ISM_frac", 1.0);

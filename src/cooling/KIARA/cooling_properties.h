@@ -194,12 +194,9 @@ struct cooling_function_data {
   int dust_coagulation;
   int dust_shattering;
 
-  /*! Factor on the coagulation rate (1 = none) */
+  /*! Factor on the coagulation rate in the molecular clouds of
+   * dust_collision_phases 4 (1 = none) */
   double dust_coagulation_boost;
-
-  /*! Apply the coagulation factor only in the molecular clouds of
-   * dust_collision_phases 4 (0 = everywhere) */
-  int dust_coagulation_boost_molecular;
 
   /*! Material density of the grains, for the collisions (g/cm^3) */
   double dust_grain_density;
@@ -234,24 +231,10 @@ struct cooling_function_data {
    * (SPH:minimal_temperature), internal units */
   double dust_dense_cloud_T_min;
 
-  /*! Grain velocity dispersion: 0 = Li et al. (2021, Eq. 15, Larson's law),
-   * 1 = Hirashita & Aoyama (2019, Eq. 18, Kolmogorov cascade) */
-  int dust_grain_velocity_model;
-
   /*! Mach numbers of the largest eddies in the Hirashita & Aoyama velocities,
    * in the cold phase and in warm ISM gas */
   double dust_grain_velocity_mach_cold;
   double dust_grain_velocity_mach_warm;
-
-  /*! SN shock destruction of the size bins: 0 = every grain loses the same
-   * fraction of its mass, 1 = the size-dependent efficiency of Hirashita &
-   * Aoyama (2019, Eq. 10), the same total loss taken mostly from small grains
-   */
-  int dust_shock_destruction_model;
-
-  /*! SN shock destruction efficiency of the carbonaceous dust (size bins;
-   * dust_destruction_eff by default) */
-  double dust_destruction_eff_carbon;
 
   /*! UV aromatisation time of carbonaceous dust at G0 = 1 (Myr); 0 = no
    * tracking (all carbon dust aromatic) */
@@ -265,23 +248,16 @@ struct cooling_function_data {
    * f -> S(Z) G0 / (G0 + G*) with S = 1 / (1 + (Z_c / Z)^4); 0 = none */
   double dust_aromatic_Z_threshold;
 
-  /*! Metallicity (solar units) below which carbon dust growth by accretion
-   * is suppressed, by S = 1 / (1 + (Z_c / Z)^4); 0 = none */
+  /*! Metallicity Z_c (solar units) below which carbon dust growth by
+   * accretion is suppressed, by S = 1 / (1 + exp((Z_c - Z) / dZ)); 0 = none */
   double dust_carbon_growth_Z_threshold;
 
-  /*! Width dZ (solar units) of a logistic suppression of carbon dust growth,
-   * S = 1 / (1 + exp((Z_c - Z) / dZ)), in place of the power law; 0 = power
-   * law */
+  /*! Width dZ (solar units) of the suppression of carbon dust growth */
   double dust_carbon_growth_Z_width;
 
   /*! Factor on the accretion growth rate of carbon dust (1 = none), on top
    * of the suppression below dust_carbon_growth_Z_threshold */
   double dust_carbon_growth_boost;
-
-  /*! Lyman-Werner dust optical depth tau_c of the H2 shielding column below
-   * which carbon dust growth by accretion is suppressed, by
-   * S = 1 / (1 + (tau_c / tau_d)^2); 0 = none */
-  double dust_carbon_growth_tau_threshold;
 #endif
 
   /*! Dust grows by accretion in the subgrid ISM only in the cold phase, for
@@ -311,10 +287,6 @@ struct cooling_function_data {
 
   /*! Density at which the dust growth time-scale is 1 Gyr (g/cm^3) */
   double dust_growth_densref;
-
-  /*! Always 1 Gyr (the growth time-scale at dust_growth_densref); kept so the
-   * struct, and so the restart files, are unchanged */
-  double dust_growth_tauref;
 
   /*! For dust model, need self-enrichment up to a small metallicity to
    * kick-start dust */

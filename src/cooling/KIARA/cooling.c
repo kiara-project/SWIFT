@@ -364,12 +364,10 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
       cooling->dust_coagulation, cooling->dust_shattering,
       cooling->dust_grain_density, cooling->dust_collision_velocity_cap);
   if (cooling->dust_coagulation && cooling->dust_coagulation_boost != 1.)
-    message("Dust coagulation rate multiplied by %g%s",
-            cooling->dust_coagulation_boost,
-            cooling->dust_coagulation_boost_molecular
-                ? " in the molecular clouds only"
-                : "");
-  message("Dust grain collisions in %s, grain velocities from %s",
+    message("Dust coagulation rate multiplied by %g in the molecular clouds",
+            cooling->dust_coagulation_boost);
+  message("Dust grain collisions in %s, grain velocities from Hirashita & "
+          "Aoyama (2019) with Mach numbers %g (cold phase), %g (warm ISM)",
           cooling->dust_collision_phases == 4
               ? "the warm phase, the molecular fraction of the cold phase in "
                 "clouds at the star-formation critical density and, averaged "
@@ -380,20 +378,11 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
           : cooling->dust_collision_phases == 1
               ? "the cold and warm phases of the subgrid ISM"
               : "the cold phase of the subgrid ISM",
-          cooling->dust_grain_velocity_model == 1 ? "Hirashita & Aoyama (2019)"
-                                                  : "Li et al. (2021)");
-  if (cooling->dust_grain_velocity_model == 1)
-    message("Grain velocity Mach numbers: %g (cold phase), %g (warm ISM)",
-            cooling->dust_grain_velocity_mach_cold,
-            cooling->dust_grain_velocity_mach_warm);
-  message("Dust SN shock destruction: %s",
-          cooling->dust_shock_destruction_model == 1
-              ? "size-dependent, Hirashita & Aoyama (2019, Eq. 10)"
-              : "the same mass fraction of every grain");
-  if (cooling->dust_destruction_eff_carbon != cooling->dust_destruction_eff)
-    message("Dust SN shock destruction efficiency: %g (carbon), %g (silicate)",
-            cooling->dust_destruction_eff_carbon,
-            cooling->dust_destruction_eff);
+          cooling->dust_grain_velocity_mach_cold,
+          cooling->dust_grain_velocity_mach_warm);
+  message(
+      "Dust SN shock destruction of the size bins: size-dependent, Hirashita "
+      "& Aoyama (2019, Eq. 10)");
   if (cooling->dust_aromatisation_time_Myr > 0.)
     message(
         "Carbon dust aromatisation by UV: %g Myr at G0 = 1; ISM reversion at "
@@ -408,24 +397,12 @@ void cooling_print_backend(const struct cooling_function_data *cooling) {
         cooling->dust_aromatic_Z_threshold);
   if (!(cooling->dust_aromatisation_time_Myr > 0.))
     message("Carbon dust aromatisation: not tracked (all carbon aromatic)");
-  if (cooling->dust_carbon_growth_Z_threshold > 0. &&
-      cooling->dust_carbon_growth_Z_width > 0.)
+  if (cooling->dust_carbon_growth_Z_threshold > 0.)
     message(
         "Carbon dust growth suppressed below Z_c = %g Zsun: accretion rate "
         "times S = 1 / (1 + exp((Z_c - Z) / dZ)), dZ = %g Zsun",
         cooling->dust_carbon_growth_Z_threshold,
         cooling->dust_carbon_growth_Z_width);
-  else if (cooling->dust_carbon_growth_Z_threshold > 0.)
-    message(
-        "Carbon dust growth suppressed below Z_c = %g Zsun: accretion rate "
-        "times S = 1 / (1 + (Z_c / Z)^4)",
-        cooling->dust_carbon_growth_Z_threshold);
-  if (cooling->dust_carbon_growth_tau_threshold > 0.)
-    message(
-        "Carbon dust growth suppressed below tau_c = %g (LW dust optical depth "
-        "of the H2 shielding column): accretion rate times "
-        "S = 1 / (1 + (tau_c / tau_d)^2)",
-        cooling->dust_carbon_growth_tau_threshold);
   if (cooling->dust_carbon_growth_boost != 1.)
     message("Carbon dust growth by accretion multiplied by %g",
             cooling->dust_carbon_growth_boost);
@@ -2429,10 +2406,7 @@ static void cooling_init_dust_lognormal(
       &cooling->dust_lognormal_table, &grid, cooling->dust_grain_density,
       cooling->dust_dense_cloud_density / cooling->dust_lognormal_rho0,
       KIARA_DUST_LOGNORMAL_RHO0_CGS, cooling->dust_dense_cloud_T_min,
-      cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold,
-      cooling->dust_coagulation_boost_molecular
-          ? 1.
-          : cooling->dust_coagulation_boost);
+      cooling->subgrid_threshold_T, cooling->dust_grain_velocity_mach_cold);
   if (engine_rank == 0)
     message("Tabulated the lognormal-averaged dust collisions in %.3f %s.",
             clocks_from_ticks(getticks() - tic), clocks_getunit());
@@ -2453,13 +2427,8 @@ static void cooling_dust_collisions_in_phase(
    * are dragged by the gas turbulence, so they do not move faster than it */
   double sigma[KIARA_DUST_N_BINS];
   for (int i = 0; i < KIARA_DUST_N_BINS; i++) {
-    const double sigma_gr =
-        cooling->dust_grain_velocity_model == 1
-            ? kiara_dust_collision_velocity_ha19(grid->radius[i], n_H,
-                                                 temperature, mach,
-                                                 cooling->dust_grain_density)
-            : kiara_dust_collision_velocity_dispersion(
-                  grid->radius[i], rho_cgs, c_s, cooling->dust_grain_density);
+    const double sigma_gr = kiara_dust_collision_velocity_ha19(
+        grid->radius[i], n_H, temperature, mach, cooling->dust_grain_density);
     sigma[i] = fmin(sigma_gr, sigma_max) / sqrt(3.);
   }
   const double rho_dust_cgs = dust_to_gas * rho_cgs;
@@ -2526,11 +2495,9 @@ static void cooling_dust_collisions_in_phase(
  * size bins (Li et al. 2021, section 2.5.3).
  *
  * Grains are coupled to the turbulence of the gas. Their velocity dispersion
- * is either Li et al.'s (Eq. 15: Larson's law up to the Jeans length;
- * KIARACooling:dust_grain_velocity_model 0) or Hirashita & Aoyama's (2019,
- * Eq. 18: a Kolmogorov cascade with largest eddies at Mach number M; model
- * 1). Each bin gets a random velocity per step, with Gaussian components of
- * dispersion sigma_gr/sqrt(3); pairs below 2 km/s stick, faster pairs
+ * is Hirashita & Aoyama's (2019, Eq. 18: a Kolmogorov cascade with largest
+ * eddies at Mach number M). Each bin gets a random velocity per step, with
+ * Gaussian components of dispersion sigma_gr/sqrt(3); pairs below 2 km/s stick, faster pairs
  * shatter (Hirashita & Yan 2009, section 2.3; Hirashita & Aoyama 2019). Grains only collide with grains of their own
  * material. The collisions conserve each material's dust mass, so they only
  * change the bins.
@@ -2683,11 +2650,9 @@ static void cooling_dust_collisions(
     n_H[k] = hydrogen_fraction * rho_cgs[k] / proton_mass_cgs;
     T_cgs[k] =
         phase_T[k] * units_cgs_conversion_factor(us, UNIT_CONV_TEMPERATURE);
-    int valid = rho_cgs[k] > 0. && c_s[k] > 0. && isfinite(rho_cgs[k]) &&
-                isfinite(c_s[k]) && phase_time[k] > 0.;
-    if (cooling->dust_grain_velocity_model == 1)
-      valid = valid && n_H[k] > 0. && T_cgs[k] > 0. && isfinite(n_H[k]) &&
-              isfinite(T_cgs[k]);
+    const int valid = rho_cgs[k] > 0. && c_s[k] > 0. && isfinite(rho_cgs[k]) &&
+                      isfinite(c_s[k]) && phase_time[k] > 0. && n_H[k] > 0. &&
+                      T_cgs[k] > 0. && isfinite(n_H[k]) && isfinite(T_cgs[k]);
     if (!valid) phase_time[k] = 0.;
     any_phase = any_phase || valid;
   }
@@ -2746,12 +2711,9 @@ static void cooling_dust_collisions(
       continue;
     }
 #endif
-    /* With KIARACooling:dust_coagulation_boost_molecular, the boost only in
-     * the molecular clouds */
+    /* KIARACooling:dust_coagulation_boost only in the molecular clouds */
     const double coagulation_boost =
-        (!cooling->dust_coagulation_boost_molecular || k == molecular_phase)
-            ? cooling->dust_coagulation_boost
-            : 1.;
+        k == molecular_phase ? cooling->dust_coagulation_boost : 1.;
     cooling_dust_collisions_in_phase(
         cooling, &grid, rows, rho_cgs[k], c_s[k], n_H[k], T_cgs[k],
         phase_mach[k], dust / mass_p, sigma_max, coagulation_boost,
@@ -3777,8 +3739,6 @@ void cooling_set_crackle_dust_parameters(
   if (cooling->use_grackle_dust_evol == 1) {
     chemistry->dust_destruction_eff = cooling->dust_destruction_eff;
 #if KIARA_DUST_N_BINS > 0
-    chemistry->dust_shock_destruction_model =
-        cooling->dust_shock_destruction_model;
     chemistry->dust_aromatisation_time_Myr =
         cooling->dust_aromatisation_time_Myr;
     chemistry->dust_aromatic_balance_G0 = cooling->dust_aromatic_balance_G0;
@@ -3787,26 +3747,18 @@ void cooling_set_crackle_dust_parameters(
         cooling->dust_carbon_growth_Z_threshold;
     chemistry->dust_carbon_growth_Z_width = cooling->dust_carbon_growth_Z_width;
     chemistry->dust_carbon_growth_boost = cooling->dust_carbon_growth_boost;
-    chemistry->dust_carbon_growth_tau_threshold =
-        cooling->dust_carbon_growth_tau_threshold;
-    chemistry->dust_destruction_eff_carbon =
-        cooling->dust_destruction_eff_carbon;
 #else
-    chemistry->dust_shock_destruction_model = 0;
     chemistry->dust_aromatisation_time_Myr = 0.;
     chemistry->dust_aromatic_balance_G0 = 0.;
     chemistry->dust_aromatic_Z_threshold = 0.;
     chemistry->dust_carbon_growth_Z_threshold = 0.;
     chemistry->dust_carbon_growth_Z_width = 0.;
     chemistry->dust_carbon_growth_boost = 1.;
-    chemistry->dust_carbon_growth_tau_threshold = 0.;
-    chemistry->dust_destruction_eff_carbon = cooling->dust_destruction_eff;
 #endif
     chemistry->sne_coeff = cooling->dust_sne_coeff;
     chemistry->sne_shockspeed = cooling->dust_sne_shockspeed;
     chemistry->dust_grainsize = cooling->dust_grainsize;
     chemistry->dust_growth_densref = cooling->dust_growth_densref;
-    chemistry->dust_growth_tauref = cooling->dust_growth_tauref;
     chemistry->dust_oxygen_stoichiometric_cap =
         cooling->dust_oxygen_stoichiometric_cap;
     chemistry->H2_isrf_dissociation = cooling->H2_isrf_dissociation;
