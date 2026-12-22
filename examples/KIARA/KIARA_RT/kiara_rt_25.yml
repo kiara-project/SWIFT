@@ -262,6 +262,7 @@ KIARAFeedback:
   FIRE_eta_normalization:               9.0            #
   FIRE_eta_break_Msun:                  5.2e9           #
   FIRE_eta_lower_slope:                 -0.317          # Angles-Alcazar+17: -0.317
+  #FIRE_eta_lower_slope_EOR:            -0.317          # (optional) slope below the break at z > 6, pivoting at the stellar mass floor (default: FIRE_eta_lower_slope)
   FIRE_eta_upper_slope:                 -0.761          # Angles-Alcazar+17: -0.761
   wind_velocity_suppression_redshift:   -11.
   wind_eta_suppression_redshift:        -11.

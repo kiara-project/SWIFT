@@ -760,7 +760,8 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_feedback(
   const float FIRE_eta_break = feedback_props->FIRE_eta_break;
   const float FIRE_eta_lower_slope = feedback_props->FIRE_eta_lower_slope;
   const float FIRE_eta_upper_slope = feedback_props->FIRE_eta_upper_slope;
-  const float FIRE_eta_lower_slope_EOR = feedback_props->FIRE_eta_lower_slope;
+  const float FIRE_eta_lower_slope_EOR =
+      feedback_props->FIRE_eta_lower_slope_EOR;
   const float wind_eta_suppression_redshift =
       feedback_props->wind_eta_suppression_redshift;
 

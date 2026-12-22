@@ -1970,7 +1970,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
         const float eta_break = props->FIRE_eta_break;
         const float eta_lower_slope = props->FIRE_eta_lower_slope;
         const float eta_upper_slope = props->FIRE_eta_upper_slope;
-        const float eta_lower_slope_EOR = props->FIRE_eta_lower_slope;
+        const float eta_lower_slope_EOR = props->FIRE_eta_lower_slope_EOR;
         const float eta_minmass = props->minimum_galaxy_stellar_mass;
         const float eta_suppress = props->wind_eta_suppression_redshift;
 

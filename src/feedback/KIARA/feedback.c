@@ -1924,6 +1924,9 @@ void feedback_props_init(struct feedback_props *fp,
   fp->FIRE_eta_break *= fp->solar_mass_to_mass;
   fp->FIRE_eta_lower_slope =
       parser_get_param_double(params, "KIARAFeedback:FIRE_eta_lower_slope");
+  fp->FIRE_eta_lower_slope_EOR = parser_get_opt_param_float(
+      params, "KIARAFeedback:FIRE_eta_lower_slope_EOR",
+      fp->FIRE_eta_lower_slope);
   fp->FIRE_eta_upper_slope =
       parser_get_param_double(params, "KIARAFeedback:FIRE_eta_upper_slope");
 
@@ -2150,6 +2153,10 @@ void feedback_props_init(struct feedback_props *fp,
     message("Feedback FIRE eta break: %g", fp->FIRE_eta_break);
     message("Feedback FIRE eta upper slope: %g", fp->FIRE_eta_upper_slope);
     message("Feedback FIRE eta lower slope: %g", fp->FIRE_eta_lower_slope);
+    if (fp->FIRE_eta_lower_slope_EOR != fp->FIRE_eta_lower_slope)
+      message("Feedback FIRE eta lower slope at z > 6: %g (pivot at the "
+              "stellar mass floor)",
+              fp->FIRE_eta_lower_slope_EOR);
 
     if (fabs(fp->wind_velocity_suppression_redshift) != 0.f) {
       message(

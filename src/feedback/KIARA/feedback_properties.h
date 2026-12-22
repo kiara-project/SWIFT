@@ -229,6 +229,10 @@ struct feedback_props {
   /*! The power-law slope of eta below FIRE_eta_break */
   float FIRE_eta_lower_slope;
 
+  /*! The power-law slope of eta below FIRE_eta_break at z > 6, pivoting at
+   * minimum_galaxy_stellar_mass (default: FIRE_eta_lower_slope) */
+  float FIRE_eta_lower_slope_EOR;
+
   /*! The power-law slope of eta above FIRE_eta_break */
   float FIRE_eta_upper_slope;
 
