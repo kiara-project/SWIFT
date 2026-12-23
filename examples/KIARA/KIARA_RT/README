@@ -3,27 +3,33 @@ lower resolution than EAGLE (L0025N0188: 188^3 dark matter particles, the
 same number of gas particles generated at start-up), from z=127 to the end
 of reionization at z=6.
 
-KIARA-RT follows the M1 radiation transport of the stellar photons in 4
-groups: FUV (6-13.6 eV, Habing band), HI, HeI and HeII ionizing. The
+KIARA-RT follows the M1 radiation transport in 5 photon groups: FUV
+(6-13.6 eV, Habing band), HI, HeI and HeII ionizing, and a hard group
+(54-1000 eV) for the AGN radiation (stars emit only in the first four). The
 radiation is coupled to the KIARA subgrid ISM and the crackle chemistry: it
 photoionizes and heats the gas, the FUV field sets G0 (and so H2
 photodissociation and dust heating), and there is no uniform UV background.
 
-kiara_rt_25.yml uses the subgrid physics of the KIARA_25 example (the
-current KIARA calibration) and the RT settings of the KIARA-RT production
-runs: reduced speed of light 0.1 c, RT CFL 0.6, ionizing escape fraction 0.4
-from the star particles. Particle splitting is off, as KIARA-RT does not
-support it.
+kiara_rt_25.yml uses the subgrid physics and RT settings of the KIARA-RT
+production run s50n1024_rt (50 Mpc/h, 1024^3), apart from the
+choices tied to the box and resolution (ICs, cosmology, gravity mesh and
+softening). These differ from the KIARA_25 example (the low-redshift
+calibration) mainly in the black hole feedback, in the early wind
+suppression (wind speed and mass loading suppressed above z~15) and in the
+dust growth. RT: reduced speed of light 0.05 c, RT CFL 0.6, ionizing escape
+fraction 0.4 from the star particles. Particle splitting is off, as KIARA-RT
+does not support it.
 
-Black holes can also emit RT photons (AGN radiation, from a qsosed spectral
-table): set BlackHoles:rt_agn_emission to 1. With the default
+Black holes emit RT photons (AGN radiation, from a qsosed spectral table;
+BlackHoles:rt_agn_emission 1), at most at the Eddington luminosity. With
 rt_agn_escape_fraction_model 1, the escape fraction from the nucleus follows
-the unobscured fraction of Ricci et al. 2017.
+the unobscured fraction of Ricci et al. 2017, times rt_agn_escape_fraction
+(0.3). Set rt_agn_emission to 0 to switch the AGN radiation off.
 
 The code should be configured with
 
   --with-subgrid=KIARART --with-hydro=magma2 --with-kernel=wendland-C2
-  --with-rt=KIARA_4 --with-rt-riemann-solver=GLF
+  --with-rt=KIARA_5 --with-rt-riemann-solver=GLF
 
 (plus any compiler, library or MPI options for your system).
 
