@@ -150,7 +150,10 @@ double feedback_get_lum_from_star_particle(
  * stars older than 100 Myr with C/O > 1 by number, C condenses into
  * graphite with the AGB C-rich efficiency; otherwise the SNII (age < 100
  * Myr) or AGB O-rich efficiencies are used for each element, with O locked
- * in silicates and oxides of Mg, Si, S, Ca and Fe. The dust formed in each
+ * in silicates and oxides of Mg, Si, S, Ca and Fe. The efficiencies are set
+ * by KIARAFeedback:dust_{SNII,AGB}_{carbon,silicate}_efficiency. The ejecta
+ * include the unprocessed mass with the star's own metals, so the C/O test
+ * is on the composition of the envelope. The dust formed in each
  * element is capped at max_dust_fraction of that element's ejected mass and
  * removed from the ejected gas-phase metals.
  *
@@ -950,6 +953,14 @@ void feedback_prepare_interpolation_tables(
     message("b=(%.3f %.3f) [Fe/H] > %f", fb_props->b_rg, fb_props->b_ms,
             fb_props->tables.SNLZ1R[0]);
     message("Z-dependent SAGB!!!");
+    if (fb_props->AGB_carbon_reference_Z > 0.)
+      message("AGB carbon yields (<= 10 Msun) from the Z = %g table at all Z",
+              fb_props->AGB_carbon_reference_Z);
+    if (fb_props->SNII_carbon_factor != 1.)
+      message(
+          "Massive-star carbon yields x %g at Z >= 0.02, falling to x 1 at "
+          "Z = 0.008",
+          fb_props->SNII_carbon_factor);
   }
 
   sprintf(buf, "%s/SN2SAGBYIELD.DAT", fb_props->tables_path);
@@ -1133,6 +1144,52 @@ void feedback_prepare_interpolation_tables(
       snii[3][j][i] *= fb_props->metal_yield_multiplier;
       for (k = 6; k < 36; k++)
         snii[k][j][i] *= fb_props->metal_yield_multiplier;
+    }
+  }
+
+  /* Carbon yields (row 9). The extra (or missing) carbon is taken from (or
+   * returned to) the net H yield (row 4) and added to the total metal yield
+   * (row 3), so the ejected and unprocessed masses are unchanged.
+   * - AGB_carbon_reference_Z: the stars of at most 10 Msun use the carbon
+   *   yields of the table at that metallicity at every metallicity. The
+   *   low-metallicity AGB yields (Karakas 2010 type, strong third dredge-up)
+   *   would otherwise make C/O fall with metallicity, unlike the observed rise
+   *   (e.g. Nicholls et al. 2017); the yield sets agree best near Z = 0.008
+   *   (Ventura et al. 2013) and disagree by ~3x at low Z.
+   * - SNII_carbon_factor: multiplies the carbon yields of the massive stars
+   *   (>= 13 Msun) at Z >= 0.02, falling log-linearly to 1 at Z = 0.008, for
+   *   the metallicity-dependent carbon of massive-star winds missing from the
+   *   non-rotating supernova yields (rotating models of Limongi & Chieffi
+   *   2018 imply about x2 at solar metallicity). */
+  if (fb_props->AGB_carbon_reference_Z > 0. ||
+      fb_props->SNII_carbon_factor != 1.) {
+    int j_ref = -1;
+    for (j = 2; j < NZSN; j++)
+      if (fabs(sniiz[j] - fb_props->AGB_carbon_reference_Z) < 1.e-3 * sniiz[j])
+        j_ref = j;
+    if (fb_props->AGB_carbon_reference_Z > 0. && j_ref < 0)
+      error(
+          "KIARAFeedback:AGB_carbon_reference_Z must be one of the chem5 "
+          "table metallicities (0.001, 0.004, 0.008, 0.02, 0.05)");
+    double carbon_ref[NMSN];
+    for (i = 0; i < NMSN - 2; i++)
+      carbon_ref[i] = j_ref >= 0 ? snii[9][j_ref][i] : 0.;
+    for (j = 0; j < NZSN; j++) {
+      double factor = 1.;
+      if (sniiz[j] > 0.008) {
+        const double x =
+            fmin(log10(sniiz[j] / 0.008) / log10(0.02 / 0.008), 1.);
+        factor = 1. + (fb_props->SNII_carbon_factor - 1.) * x;
+      }
+      for (i = 0; i < NMSN - 2; i++) {
+        double carbon = snii[9][j][i];
+        if (j_ref >= 0 && sw[0][i] <= 10.) carbon = carbon_ref[i];
+        if (sw[0][i] >= 13.) carbon *= factor;
+        const double d_carbon = carbon - snii[9][j][i];
+        snii[9][j][i] = carbon;
+        snii[3][j][i] += d_carbon;
+        snii[4][j][i] -= d_carbon;
+      }
     }
   }
 
@@ -1768,12 +1825,20 @@ void feedback_props_init(struct feedback_props *fp,
   const float dust_boost_factor = parser_get_opt_param_float(
       params, "KIARAFeedback:dust_boost_factor", 1.f);
 
+  /* Condensation efficiencies (Simba, Li+2019): 0.15 for SNII and 0.2 for AGB
+   * stars. The carbon efficiency of C-rich AGB stars applies to the excess
+   * carbon C - 0.75 O; the others to each element's ejected mass. */
+  const double AGB_carbon = parser_get_opt_param_double(
+      params, "KIARAFeedback:dust_AGB_carbon_efficiency", 0.2);
+  if (AGB_carbon < 0.)
+    error("KIARAFeedback:dust_AGB_carbon_efficiency must be >= 0");
+
   for (int d = 0; d < dust_element_count; d++) {
     fp->delta_AGBCOG1[d] = 0.0;
     fp->delta_AGBCOL1[d] = 0.2;
     fp->delta_SNII[d] = 0.15 * dust_boost_factor;
   }
-  fp->delta_AGBCOG1[dust_element_C] = 0.2;
+  fp->delta_AGBCOG1[dust_element_C] = AGB_carbon;
   fp->delta_AGBCOL1[dust_element_C] = 0.0;
 #endif
 
@@ -1831,6 +1896,17 @@ void feedback_props_init(struct feedback_props *fp,
   fp->metal_yield_multiplier = parser_get_opt_param_float(
       params, "KIARAFeedback:metal_yield_multiplier", 1.f);
 
+  /* Carbon yields of the chem5 tables (see
+   * feedback_prepare_interpolation_tables) */
+  fp->AGB_carbon_reference_Z = parser_get_opt_param_double(
+      params, "KIARAFeedback:AGB_carbon_reference_Z", 0.);
+  fp->SNII_carbon_factor = parser_get_opt_param_double(
+      params, "KIARAFeedback:SNII_carbon_factor", 1.);
+  if (fp->AGB_carbon_reference_Z < 0.)
+    error("KIARAFeedback:AGB_carbon_reference_Z must be >= 0");
+  if (!(fp->SNII_carbon_factor > 0.))
+    error("KIARAFeedback:SNII_carbon_factor must be positive");
+
   /* Properties of Simba kinetic winds -------------------------------------- */
 
   fp->FIRE_velocity_normalization = parser_get_param_double(
@@ -1848,6 +1924,9 @@ void feedback_props_init(struct feedback_props *fp,
   fp->FIRE_eta_break *= fp->solar_mass_to_mass;
   fp->FIRE_eta_lower_slope =
       parser_get_param_double(params, "KIARAFeedback:FIRE_eta_lower_slope");
+  fp->FIRE_eta_lower_slope_EOR = parser_get_opt_param_float(
+      params, "KIARAFeedback:FIRE_eta_lower_slope_EOR",
+      fp->FIRE_eta_lower_slope);
   fp->FIRE_eta_upper_slope =
       parser_get_param_double(params, "KIARAFeedback:FIRE_eta_upper_slope");
 
@@ -1967,8 +2046,10 @@ void feedback_props_init(struct feedback_props *fp,
 
   fp->cold_wind_internal_energy = parser_get_opt_param_double(
       params, "KIARAFeedback:cold_wind_temperature_K", 1.e4);
-  if (fp->cold_wind_internal_energy <= 0.) {
-    error("KIARAFeedback:cold_wind_temperature_K must be strictly positive.");
+  if (fp->cold_wind_internal_energy < 0.) {
+    error(
+        "KIARAFeedback:cold_wind_temperature_K must be >= 0 (0 = winds keep "
+        "their own temperature).");
   }
   fp->hot_wind_internal_energy = parser_get_opt_param_double(
       params, "KIARAFeedback:hot_wind_temperature_K", 1.e4);
@@ -2016,6 +2097,10 @@ void feedback_props_init(struct feedback_props *fp,
     kiara_dust_read_source(params, /*agb=*/0, radius, fp->dust_source_shape[0]);
     kiara_dust_read_source(params, /*agb=*/1, radius, fp->dust_source_shape[1]);
   }
+  fp->dust_aromatic_tracking =
+      parser_get_opt_param_double(
+          params, "KIARACooling:dust_aromatisation_time_Myr", 10.) >
+      0.; /* the default of cooling_io.h */
 #endif
 #endif
 
@@ -2068,6 +2153,10 @@ void feedback_props_init(struct feedback_props *fp,
     message("Feedback FIRE eta break: %g", fp->FIRE_eta_break);
     message("Feedback FIRE eta upper slope: %g", fp->FIRE_eta_upper_slope);
     message("Feedback FIRE eta lower slope: %g", fp->FIRE_eta_lower_slope);
+    if (fp->FIRE_eta_lower_slope_EOR != fp->FIRE_eta_lower_slope)
+      message("Feedback FIRE eta lower slope at z > 6: %g (pivot at the "
+              "stellar mass floor)",
+              fp->FIRE_eta_lower_slope_EOR);
 
     if (fabs(fp->wind_velocity_suppression_redshift) != 0.f) {
       message(

@@ -179,8 +179,15 @@ struct star_formation {
  *        a given star particle based on its host galaxy.
  *
  * eta = FIRE_eta_normalization (M* / FIRE_eta_break)^slope, with the lower
- * slope below the break (FIRE_eta_lower_slope_EOR at z > 6), the upper slope
- * above it, and an optional high-redshift suppression.
+ * slope below the break, the upper slope above it, and an optional
+ * high-redshift suppression.
+ *
+ * At z > 6 the slope below the break is FIRE_eta_lower_slope_EOR, pivoting at
+ * the stellar mass floor so that eta at the floor (the faintest galaxies) is
+ * unchanged: eta = eta(M_floor) (M* / M_floor)^FIRE_eta_lower_slope_EOR.
+ * Above the break the lower of this and the usual upper-slope eta is used.
+ * With FIRE_eta_lower_slope_EOR = FIRE_eta_lower_slope this is identical to
+ * the low-redshift relation.
  *
  * @param cosmo The current cosmological model.
  * @param group_stellar_mass The stellar mass of the host galaxy
@@ -189,7 +196,8 @@ struct star_formation {
  * @param FIRE_eta_break M* at which eta(M*) slope changes
  * @param FIRE_eta_lower_slope Slope below break
  * @param FIRE_eta_upper_slope Slope above break
- * @param FIRE_eta_lower_slope_EOR Slope below the break at z > 6.
+ * @param FIRE_eta_lower_slope_EOR Slope below the break at z > 6, pivoting at
+ * the stellar mass floor.
  * @param wind_eta_suppression_redshift Suppress eta above this redshift as
  * (a (1 + z_s))^2 if > 0, or by exp(-[a (1 + |z_s|)]^-3) if < 0.
  * @return The mass loading factor (>= 0).
@@ -203,13 +211,22 @@ __attribute__((always_inline)) INLINE static float feedback_mass_loading_factor(
 
   const float m_star = fmax(group_stellar_mass, minimum_galaxy_stellar_mass);
 
-  float slope = FIRE_eta_lower_slope;
-  if (cosmo->z > 6) slope = FIRE_eta_lower_slope_EOR;
-  if (m_star > FIRE_eta_break) {
-    slope = FIRE_eta_upper_slope;
-  }
-
+  const float slope =
+      (m_star > FIRE_eta_break) ? FIRE_eta_upper_slope : FIRE_eta_lower_slope;
   float eta = FIRE_eta_normalization * powf(m_star / FIRE_eta_break, slope);
+
+  /* Separate slope below the break during the EoR, keeping eta at the
+   * stellar mass floor fixed */
+  if (cosmo->z > 6 && FIRE_eta_lower_slope_EOR != FIRE_eta_lower_slope &&
+      minimum_galaxy_stellar_mass > 0.f) {
+    const float m_floor = fmin(minimum_galaxy_stellar_mass, FIRE_eta_break);
+    const float eta_floor =
+        FIRE_eta_normalization *
+        powf(m_floor / FIRE_eta_break, FIRE_eta_lower_slope);
+    const float eta_EOR =
+        eta_floor * powf(m_star / m_floor, FIRE_eta_lower_slope_EOR);
+    eta = (m_star > FIRE_eta_break) ? fmin(eta, eta_EOR) : eta_EOR;
+  }
 
   const float a_suppress_inv = (1.f + fabs(wind_eta_suppression_redshift));
   if (wind_eta_suppression_redshift > 0 &&

@@ -518,6 +518,12 @@ static void space_partition_cells(struct space *s, int *oldnodeIDs,
 #else
       initial_partition.type = INITPART_VECTORIZE;
 #endif
+      /* Use the same METIS settings as the repartitioning, including the
+       * volume balancing if that was requested. */
+      initial_partition.usemetis = s->e->reparttype->usemetis;
+      initial_partition.metis_seed = s->e->reparttype->metis_seed;
+      initial_partition.volume_weights = s->e->reparttype->volume_weights;
+      initial_partition.volume_imbalance = s->e->reparttype->volume_imbalance;
       partition_initial_partition(&initial_partition, s->e->nodeID,
                                   s->e->nr_nodes, s);
     }

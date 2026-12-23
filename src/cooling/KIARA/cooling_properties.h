@@ -26,6 +26,7 @@
 #error "config.h must be included before the KIARA cooling headers"
 #endif
 #include "chemistry/KIARA/dust.h"
+#include "chemistry/KIARA/dust_lognormal.h"
 #include "crackle/grackle.h"
 
 /**
@@ -193,6 +194,10 @@ struct cooling_function_data {
   int dust_coagulation;
   int dust_shattering;
 
+  /*! Factor on the coagulation rate in the molecular clouds of
+   * dust_collision_phases 4 (1 = none) */
+  double dust_coagulation_boost;
+
   /*! Material density of the grains, for the collisions (g/cm^3) */
   double dust_grain_density;
 
@@ -202,24 +207,64 @@ struct cooling_function_data {
 
   /*! Phases the grains collide in, in the subgrid ISM: 0 = the cold phase
    * only, 1 = the cold phase for the cold mass fraction of each step and the
-   * warm phase for the rest */
+   * warm phase for the rest, 3 = as 1, with the collisions of the cold phase
+   * averaged over the Wada & Norman (2007) lognormal of the lognormal star
+   * formation, the mass above the critical density at the critical density,
+   * 4 = as 3, with the molecular fraction of the cold phase in clouds at the
+   * critical density */
   int dust_collision_phases;
 
-  /*! Grain velocity dispersion: 0 = Li et al. (2021, Eq. 15, Larson's law),
-   * 1 = Hirashita & Aoyama (2019, Eq. 18, Kolmogorov cascade) */
-  int dust_grain_velocity_model;
+#if KIARA_DUST_N_BINS > 0
+  /*! For dust_collision_phases 3 and 4: the collision operators averaged over
+   * the lognormal, tabulated at start-up (not written to restart files) */
+  struct kiara_dust_lognormal_table dust_lognormal_table;
+#endif
+
+  /*! For dust_collision_phases 3 and 4: the critical density of the lognormal
+   * star formation (KIARAStarFormation:lognormal_critical_density) and the
+   * characteristic density of the lognormal (Wada & Norman 2007, Table 1),
+   * physical, internal units */
+  double dust_dense_cloud_density;
+  double dust_lognormal_rho0;
+
+  /*! For dust_collision_phases 3 and 4: lowest temperature in the lognormal
+   * (SPH:minimal_temperature), internal units */
+  double dust_dense_cloud_T_min;
 
   /*! Mach numbers of the largest eddies in the Hirashita & Aoyama velocities,
    * in the cold phase and in warm ISM gas */
   double dust_grain_velocity_mach_cold;
   double dust_grain_velocity_mach_warm;
 
-  /*! SN shock destruction of the size bins: 0 = every grain loses the same
-   * fraction of its mass, 1 = the size-dependent efficiency of Hirashita &
-   * Aoyama (2019, Eq. 10), the same total loss taken mostly from small grains
-   */
-  int dust_shock_destruction_model;
+  /*! UV aromatisation time of carbonaceous dust at G0 = 1 (Myr); 0 = no
+   * tracking (all carbon dust aromatic) */
+  double dust_aromatisation_time_Myr;
+
+  /*! G* of the reversion of aromatic carbon in the ISM, at the rate G* / tau,
+   * so that the aromatic share relaxes to G0 / (G0 + G*); 0 = no reversion */
+  double dust_aromatic_balance_G0;
+
+  /*! Metallicity (solar units) below which the aromatic share is suppressed,
+   * f -> S(Z) G0 / (G0 + G*) with S = 1 / (1 + (Z_c / Z)^4); 0 = none */
+  double dust_aromatic_Z_threshold;
+
+  /*! Metallicity Z_c (solar units) below which carbon dust growth by
+   * accretion is suppressed, by S = 1 / (1 + exp((Z_c - Z) / dZ)); 0 = none */
+  double dust_carbon_growth_Z_threshold;
+
+  /*! Width dZ (solar units) of the suppression of carbon dust growth */
+  double dust_carbon_growth_Z_width;
+
+  /*! Factor on the accretion growth rate of carbon dust (1 = none), on top
+   * of the suppression below dust_carbon_growth_Z_threshold */
+  double dust_carbon_growth_boost;
 #endif
+
+  /*! Dust grows by accretion in the subgrid ISM only in the cold phase, for
+   * the cold mass fraction f_c of each step, and only when the cold phase is
+   * colder than this (KIARAStarFormation:threshold_temperature_K), internal
+   * units */
+  double dust_growth_cold_T;
 
   /*! H2 photodissociation by the ISRF G0, self- and dust-shielded (0 = off:
    * only the UVB dissociates H2) */
@@ -242,10 +287,6 @@ struct cooling_function_data {
 
   /*! Density at which the dust growth time-scale is 1 Gyr (g/cm^3) */
   double dust_growth_densref;
-
-  /*! Always 1 Gyr (the growth time-scale at dust_growth_densref); kept so the
-   * struct, and so the restart files, are unchanged */
-  double dust_growth_tauref;
 
   /*! For dust model, need self-enrichment up to a small metallicity to
    * kick-start dust */

@@ -639,12 +639,12 @@ void runner_do_black_holes_density_ghost(struct runner *r, struct cell *c,
 #ifdef BLACK_HOLES_OBSIDIAN
   /* Obsidian has its own limits (BlackHoles:h_max/h_min; <= 0 = the hydro
    * ones, which for h_min follow the softening) */
-  const float black_holes_h_max = e->black_holes_properties->h_max > 0.f
-                                      ? e->black_holes_properties->h_max
-                                      : e->hydro_properties->h_max;
-  const float black_holes_h_min = e->black_holes_properties->h_min > 0.f
-                                      ? e->black_holes_properties->h_min
-                                      : e->hydro_properties->h_min;
+  const float black_holes_h_max = black_holes_props_get_h_max(
+      e->black_holes_properties, e->hydro_properties->h_max,
+      e->gravity_properties->epsilon_baryon_cur);
+  const float black_holes_h_min = black_holes_props_get_h_min(
+      e->black_holes_properties, e->hydro_properties->h_min,
+      e->gravity_properties->epsilon_baryon_cur);
 #else
   const float black_holes_h_max = e->hydro_properties->h_max;
   const float black_holes_h_min = e->hydro_properties->h_min;
@@ -773,6 +773,22 @@ void runner_do_black_holes_density_ghost(struct runner *r, struct cell *c,
           /* Same if we are below h_min */
           if (((bp->h >= black_holes_h_max) && (f < 0.f)) ||
               ((bp->h <= black_holes_h_min) && (f > 0.f))) {
+
+#ifdef BLACK_HOLES_OBSIDIAN
+            /* A BH below the floor (e.g. just seeded with the h of its gas
+             * particle, or a raised h_min) is moved up to it and its density
+             * recomputed there, instead of being left below it */
+            if (bp->h < (1.f - eps) * black_holes_h_min) {
+              bp->h = black_holes_h_min;
+              sid[redo] = sid[i];
+              h_0[redo] = h_0[i];
+              left[redo] = left[i];
+              right[redo] = max(right[i], black_holes_h_min);
+              redo += 1;
+              black_holes_init_bpart(bp);
+              continue;
+            }
+#endif
 
             black_holes_reset_feedback(bp);
 

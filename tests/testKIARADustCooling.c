@@ -125,27 +125,32 @@ static void check_sn_shrink_ha19(const double *radius) {
   assert(kiara_dust_shock_destruction_ha19(radius, in, 0., out) == row_sum(in));
 }
 
-/* Li et al. (2021), Eq. 15, and Hirashita & Yan (2009), Eq. 8, evaluated
- * here from their published forms */
-static void check_velocities(void) {
-  const double pi = 3.14159265358979323846, G = 6.67430e-8, m_H = 1.6735575e-24,
-               pc = 3.0856775814913673e18;
-  const double cases[3][4] = {/* a (cm), n (cm^-3), c_s (cm/s), rho_gr */
-                              {1.e-5, 1., 1.e5, 2.4},
-                              {3.e-6, 100., 3.e4, 3.3},
-                              {1.e-4, .1, 1.5e6, 2.2}};
-  for (int k = 0; k < 3; ++k) {
-    const double a = cases[k][0], n = cases[k][1], c = cases[k][2],
-                 rho_gr = cases[k][3];
-    const double rho = n * m_H;
-    const double L_J = .5 * sqrt(pi * c * c / (G * rho));
-    const double v_J = .7e5 * sqrt(L_J / pc);
-    const double sigma = .06e5 * (v_J / c) * (v_J / c) * (a / 1.e-5) *
-                         pow(n, -.5) * (rho_gr / 2.4);
-    assert(approx(kiara_dust_collision_velocity_dispersion(a, rho, c, rho_gr),
-                  sigma, 1.e-12));
-  }
+/* Aromatic share of the carbon dust: new carbon dilutes it, destruction leaves
+ * it unchanged, and UV converts the rest exponentially */
+static void check_aromatic_update(void) {
+  /* doubling the carbon with new carbon halves the share */
+  assert(approx(kiara_dust_aromatic_update(.6, 1., 2., 0., 0.), .3, 1.e-14));
+  /* destroying half of the carbon leaves the share as it was */
+  assert(approx(kiara_dust_aromatic_update(.6, .5, .5, 0., 0.), .6, 1.e-14));
+  /* an exposure of ln 2 halves the non-aromatic share */
+  assert(approx(kiara_dust_aromatic_update(.2, 1., 1., log(2.), 0.), .6, 1.e-14));
+  /* new carbon and UV together: dilution, then aromatisation */
+  assert(approx(kiara_dust_aromatic_update(1., 1., 4., log(2.), 0.), .625, 1.e-14));
+  /* no carbon, or a share out of range */
+  assert(kiara_dust_aromatic_update(.4, 0., 0., 1., 0.) == .4);
+  assert(kiara_dust_aromatic_update(1.5, 1., 1., 0., 0.) == 1.);
+  assert(kiara_dust_aromatic_update(-.5, 1., 1., 0., 0.) == 0.);
+  /* with reversion, f relaxes to G0 / (G0 + G*): equilibrium 0.25 for G0 = 1,
+   * G* = 3, reached from either side, and halfway there after ln 2 / 4 */
+  assert(approx(kiara_dust_aromatic_update(1., 1., 1., 100., 300.), .25, 1.e-12));
+  assert(approx(kiara_dust_aromatic_update(0., 1., 1., 100., 300.), .25, 1.e-12));
+  assert(approx(kiara_dust_aromatic_update(1., 1., 1., log(2.) / 4., 3. * log(2.) / 4.), .625, 1.e-14));
+  /* no UV: reversion alone, f -> 0 */
+  assert(approx(kiara_dust_aromatic_update(.8, 1., 1., 0., log(2.)), .4, 1.e-14));
+}
 
+/* Grain velocities */
+static void check_velocities(void) {
   /* Hirashita & Aoyama (2019), Eq. 18: 1.1 M^{3/2} km/s at their reference
    * point, and the published scalings */
   assert(approx(kiara_dust_collision_velocity_ha19(1.e-5, 1., 1.e4, 1., 3.5),
@@ -163,27 +168,6 @@ static void check_velocities(void) {
                      pow(rho_gr / 3.5, .5);
     assert(approx(kiara_dust_collision_velocity_ha19(a, n_H, T, M, rho_gr), v,
                   1.e-12));
-  }
-
-  /* Sticking threshold: graphite and quartz of Hirashita & Yan's table 2,
-   * with their reduced modulus 1/E = (1 - nu)^2/E_1 + (1 - nu)^2/E_2 */
-  const double gamma[2] = {12., 25.}, E[2] = {3.4e10, 5.4e11},
-               nu[2] = {.5, .17};
-  for (int m = 0; m < KIARA_DUST_N_MATERIALS; ++m) {
-    const double a1 = 2.e-7, a2 = 3.e-6, rho_gr = 2.4;
-    const double E_red = 1. / (2. * (1. - nu[m]) * (1. - nu[m]) / E[m]);
-    const double R = a1 * a2 / (a1 + a2);
-    const double v =
-        2.14 * 10. * sqrt((a1 * a1 * a1 + a2 * a2 * a2) / pow(a1 + a2, 3.)) *
-        pow(gamma[m], 5. / 6.) / (cbrt(E_red) * pow(R, 5. / 6.) * sqrt(rho_gr));
-    assert(approx(kiara_dust_coagulation_threshold(a1, a2, rho_gr,
-                                                   (enum kiara_dust_material)m),
-                  v, 1.e-12));
-    /* Smaller grains stick at higher speeds */
-    assert(kiara_dust_coagulation_threshold(a1, a1, rho_gr,
-                                            (enum kiara_dust_material)m) >
-           kiara_dust_coagulation_threshold(a2, a2, rho_gr,
-                                            (enum kiara_dust_material)m));
   }
 }
 
@@ -290,12 +274,24 @@ static void check_collisions(const double *radius) {
       rho_dust * K * (f[i] / grid.mass[i]) * (f[j] / grid.mass[j]);
   assert(approx(dfdt[i], -events * grid.mass[i], 1.e-12));
   assert(fabs(row_sum(dfdt)) <= 1.e-12 * events * grid.mass[j]);
+
+  /* Grains stick at the same rate law at 1 km/s, but not at 3 km/s, where
+   * they shatter instead */
+  velocity[j][1] = 1.e5;
+  kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
+                                       (const double(*)[3])velocity);
+  assert(approx(op.kernel[i][j], K / .5 * 1.e5, 1.e-12));
+  velocity[j][1] = 3.e5;
+  kiara_dust_coagulation_operator_init(&op, &grid, 2.4, kiara_dust_silicate,
+                                       (const double(*)[3])velocity);
+  assert(op.kernel[i][j] == 0.);
 }
 
 int main(void) {
   double radius[N];
   check_composition();
   check_velocities();
+  check_aromatic_update();
   for (int irregular = 0; irregular < 2; ++irregular) {
     assert(kiara_dust_grid_logarithmic(1.e-3, 1., radius));
     if (irregular)
@@ -307,6 +303,9 @@ int main(void) {
     check_sn_shrink_ha19(radius);
     check_collisions(radius);
   }
-  printf("PASS dust composition, SN shrink and grain collisions: %d bins\n", N);
+  printf(
+      "PASS dust composition, SN shrink, aromatic carbon and grain "
+      "collisions: %d bins\n",
+      N);
   return 0;
 }

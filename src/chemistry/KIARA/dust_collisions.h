@@ -115,39 +115,6 @@ static inline void kiara_dust_collision_deposit(
 }
 
 /**
- * @brief Li et al. (2021), equation 20, grain velocity dispersion in cm/s.
- *
- * All inputs are cgs: grain radius in cm, gas/grain densities in g/cm^3,
- * sound speed in cm/s. This returns the THREE-dimensional dispersion sigma_gr;
- * each Gaussian velocity component has standard deviation sigma_gr/sqrt(3).
- * The caller chooses the physical gas phase and performs code-unit conversion.
- *
- * L_J = sqrt(pi c_g^2 / (G rho_g))/2 and v_J = 0.7 sqrt(L_J/pc) km/s.
- * Reference: https://doi.org/10.1093/mnras/stab2196, section 2.6.
- */
-static inline double kiara_dust_collision_velocity_dispersion(
-    const double radius, const double gas_density, const double sound_speed,
-    const double grain_density) {
-
-  kiara_dust_assert(isfinite(radius) && radius > 0.);
-  kiara_dust_assert(isfinite(gas_density) && gas_density > 0.);
-  kiara_dust_assert(isfinite(sound_speed) && sound_speed > 0.);
-  kiara_dust_assert(isfinite(grain_density) && grain_density > 0.);
-
-  const double pi = 3.14159265358979323846;
-  const double gravity_cgs = 6.67430e-8;
-  const double hydrogen_mass_cgs = 1.6735575e-24;
-  const double parsec_cgs = 3.0856775814913673e18;
-  const double jeans_length =
-      0.5 * sound_speed * sqrt(pi / (gravity_cgs * gas_density));
-  const double mach_squared =
-      (7.e4 / sound_speed) * (7.e4 / sound_speed) * (jeans_length / parsec_cgs);
-
-  return 6.e3 * mach_squared * (radius / 1.e-5) *
-         sqrt(hydrogen_mass_cgs / gas_density) * (grain_density / 2.4);
-}
-
-/**
  * @brief Hirashita & Aoyama (2019), equation 18, grain velocity in cm/s.
  *
  * Grains coupled by gas drag to a Kolmogorov cascade whose largest eddies,
@@ -157,9 +124,9 @@ static inline double kiara_dust_collision_velocity_dispersion(
  *          (rho_gr/3.5 g cm^-3)^{1/2} km/s.
  *
  * Inputs are cgs (grain radius in cm, hydrogen number density in cm^-3,
- * temperature in K, grain density in g/cm^3). Like
- * kiara_dust_collision_velocity_dispersion(), this is used as the
- * three-dimensional dispersion sigma_gr. Hirashita & Aoyama adopt M = 1 for
+ * temperature in K, grain density in g/cm^3). This is used as the
+ * three-dimensional dispersion sigma_gr; each Gaussian velocity component has
+ * standard deviation sigma_gr/sqrt(3). Hirashita & Aoyama adopt M = 1 for
  * coagulation in dense clouds and M = 3 for shattering in the diffuse ISM,
  * where M also stands for the extra acceleration of grains by the magnetised
  * turbulence (Yan et al. 2004).

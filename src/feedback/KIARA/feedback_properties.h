@@ -229,6 +229,10 @@ struct feedback_props {
   /*! The power-law slope of eta below FIRE_eta_break */
   float FIRE_eta_lower_slope;
 
+  /*! The power-law slope of eta below FIRE_eta_break at z > 6, pivoting at
+   * minimum_galaxy_stellar_mass (default: FIRE_eta_lower_slope) */
+  float FIRE_eta_lower_slope_EOR;
+
   /*! The power-law slope of eta above FIRE_eta_break */
   float FIRE_eta_upper_slope;
 
@@ -446,11 +450,24 @@ struct feedback_props {
   /*! Normalised mass spectra of the dust from SNII (0) and AGB stars (1) on
    * the grain-size grid (Li et al. 2021) */
   double dust_source_shape[2][KIARA_DUST_N_BINS];
+
+  /*! Is the aromatic share of the carbon dust tracked
+   * (KIARACooling:dust_aromatisation_time_Myr > 0)? Stellar carbon dust is
+   * then not aromatic. */
+  int dust_aromatic_tracking;
 #endif
 #endif
 
   /*! chem5 metal yield multiplier */
   float metal_yield_multiplier;
+
+  /*! Metallicity of the chem5 table whose carbon yields the stars of at most
+   * 10 Msun (AGB and super-AGB) use at every metallicity (0 = their own) */
+  double AGB_carbon_reference_Z;
+
+  /*! Factor on the carbon yields of the massive stars (SNII/HN) at Z >= 0.02,
+   * falling log-linearly to 1 at Z = 0.008 (1 = none) */
+  double SNII_carbon_factor;
 };
 
 void feedback_props_init(struct feedback_props *fp,

@@ -681,7 +681,7 @@ get_black_hole_accretion_factor(const struct black_holes_props *props,
       const float adaf_f_accretion =
           1.f / (1.f + jet_subgrid_mass_loading +
                  get_black_hole_adaf_wind_mass_loading(props, cosmo));
-      return adaf_f_accretion;
+      return fminf(adaf_f_accretion, props->adaf_f_accretion_max);
       break;
     }
     case BH_states_quasar: {
@@ -785,6 +785,11 @@ black_holes_reset_feedback_accounting(struct bpart *bp) {
   bp->fb_adaf_M_kick = 0.;
   bp->fb_adaf_M_heat = 0.;
   bp->fb_adaf_E_step = 0.;
+  bp->fb_adaf_E_new_step = 0.;
+  bp->fb_adaf_E_decayed = 0.;
+  bp->fb_adaf_E_kept_step = 0.;
+  bp->fb_adaf_E_lost_vcap_start = 0.;
+  bp->fb_adaf_E_lost_Tcap_start = 0.;
   bp->fb_jet_E_kick = 0.;
   bp->fb_jet_E_heat = 0.;
   bp->fb_jet_M_kick = 0.;
@@ -871,6 +876,8 @@ __attribute__((always_inline)) INLINE static void black_holes_first_init_bpart(
   bp->jet_mass_kicked_this_step = 0.f;
   bp->adaf_energy_to_dump = 0.f;
   bp->adaf_energy_used_this_step = 0.f;
+  bp->adaf_energy_reservoir = 0.f;
+  bp->adaf_capacity = 0.f;
   black_holes_reset_feedback_accounting(bp);
 
   /* Spin tracking (NLT): ICs without spins get the seed spin, and those
@@ -961,6 +968,9 @@ __attribute__((always_inline)) INLINE static void black_holes_init_bpart(
   bp->fb_eligible_wt_sum = 0.f;
   bp->fb_sel_wt_sum = 0.f;
   bp->kernel_max_potential = -FLT_MAX;
+  bp->adaf_capacity = 0.f;
+  bp->fb_adaf_E_lost_vcap_start = bp->fb_adaf_E_lost_vcap;
+  bp->fb_adaf_E_lost_Tcap_start = bp->fb_adaf_E_lost_Tcap;
 
   /* update the reservoir */
   bp->jet_mass_reservoir -= bp->jet_mass_kicked_this_step;
@@ -1401,13 +1411,18 @@ __attribute__((always_inline)) INLINE static void black_holes_swallow_bpart(
   bpi->accretion_disk_bondi_mass += bpj->accretion_disk_bondi_mass;
   bpi->unresolved_mass_reservoir += bpj->unresolved_mass_reservoir;
   bpi->adaf_energy_to_dump += bpj->adaf_energy_to_dump;
+  bpi->adaf_energy_reservoir += bpj->adaf_energy_reservoir;
 
   /* Feedback energy accounting (diagnostics) */
   bpi->fb_adaf_E_avail += bpj->fb_adaf_E_avail;
+  bpi->fb_adaf_E_decayed += bpj->fb_adaf_E_decayed;
   bpi->fb_adaf_E_kick += bpj->fb_adaf_E_kick;
   bpi->fb_adaf_E_heat += bpj->fb_adaf_E_heat;
   bpi->fb_adaf_E_lost_vcap += bpj->fb_adaf_E_lost_vcap;
   bpi->fb_adaf_E_lost_Tcap += bpj->fb_adaf_E_lost_Tcap;
+  bpi->fb_adaf_E_lost_vcap_start += bpj->fb_adaf_E_lost_vcap;
+  bpi->fb_adaf_E_lost_Tcap_start += bpj->fb_adaf_E_lost_Tcap;
+  bpi->fb_adaf_E_new_step += bpj->fb_adaf_E_new_step;
   bpi->fb_jet_E += bpj->fb_jet_E;
   bpi->fb_adaf_M_kick += bpj->fb_adaf_M_kick;
   bpi->fb_adaf_M_heat += bpj->fb_adaf_M_heat;
@@ -1637,9 +1652,27 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
   /* Host halo T_vir for this step's jet heating and ADAF heating cap */
   bp->virial_temperature = black_holes_virial_temperature(props, bp, cosmo);
 
-  /* The last step's ADAF energy was accounted in this step's swallow loop */
-  bp->fb_adaf_E_avail += bp->fb_adaf_E_step;
+  /* The last step's ADAF energy was accounted in this step's swallow loop
+   * (E_avail counts the new energy; with adaf_energy_reservoir the energy
+   * offered, fb_adaf_E_step, also includes the reservoir) */
+  bp->fb_adaf_E_avail += props->adaf_energy_reservoir ? bp->fb_adaf_E_new_step
+                                                      : bp->fb_adaf_E_step;
+
+  /* The swallow loop counted all of the energy offered that the gas could
+   * not take as lost; the part kept in the reservoir was not lost. Take it
+   * out of what this step's swallow loop added (heating cap first). */
+  if (bp->fb_adaf_E_kept_step > 0.) {
+    const double dT = bp->fb_adaf_E_lost_Tcap - bp->fb_adaf_E_lost_Tcap_start;
+    const double dv = bp->fb_adaf_E_lost_vcap - bp->fb_adaf_E_lost_vcap_start;
+    double kept = bp->fb_adaf_E_kept_step;
+    const double cut_T = fmin(kept, fmax(dT, 0.));
+    bp->fb_adaf_E_lost_Tcap -= cut_T;
+    kept -= cut_T;
+    bp->fb_adaf_E_lost_vcap -= fmin(kept, fmax(dv, 0.));
+  }
   bp->fb_adaf_E_step = 0.;
+  bp->fb_adaf_E_new_step = 0.;
+  bp->fb_adaf_E_kept_step = 0.;
 
   if (dt == 0. || bp->rho_gas == 0. || bp->h == 0.) return;
 
@@ -1937,7 +1970,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
         const float eta_break = props->FIRE_eta_break;
         const float eta_lower_slope = props->FIRE_eta_lower_slope;
         const float eta_upper_slope = props->FIRE_eta_upper_slope;
-        const float eta_lower_slope_EOR = props->FIRE_eta_lower_slope;
+        const float eta_lower_slope_EOR = props->FIRE_eta_lower_slope_EOR;
         const float eta_minmass = props->minimum_galaxy_stellar_mass;
         const float eta_suppress = props->wind_eta_suppression_redshift;
 
@@ -2153,6 +2186,33 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
   /* Keep v_kick physical, there are a lot of comparisons */
   bp->v_kick = get_black_hole_wind_speed(props, phys_const, bp);
 
+  /* Accretion time-scale (the accretion disk drains on it) and feedback
+   * time-scale (feedback_time_factor times longer, or with
+   * feedback_time_halo_factor > 0 that many halo free-fall times) */
+  const double accretion_rate_inv =
+      (tdyn_inv < FLT_MAX)
+          ? tdyn_inv * ((props->inverse_dynamical_time_factor > 0.f)
+                            ? props->inverse_dynamical_time_factor
+                            : 1.f)
+          : 0.;
+  /* Free-fall time of a halo at 200 x the critical density,
+   * sqrt(3 pi / (32 G 200 rho_crit)) = pi / (sqrt(800) H(z)), independent
+   * of the halo mass */
+  const double feedback_rate_inv =
+      (props->feedback_time_halo_factor > 0.f)
+          ? cosmo->H * sqrt(800.) /
+                (M_PI * props->feedback_time_halo_factor)
+          : accretion_rate_inv / props->feedback_time_factor;
+
+  /* ADAF energy kept from earlier steps decays on the feedback time-scale,
+   * also when the BH is not in the ADAF state */
+  if (props->adaf_energy_reservoir && bp->adaf_energy_reservoir > 0.f) {
+    const double E_left =
+        bp->adaf_energy_reservoir * exp(-dt * feedback_rate_inv);
+    bp->fb_adaf_E_decayed += bp->adaf_energy_reservoir - E_left;
+    bp->adaf_energy_reservoir = E_left;
+  }
+
   /* Note: bp->subgrid_mass has been integrated, so avoid BH_mass variable */
   if (bp->state == BH_states_adaf && BH_mass > my_adaf_mass_limit) {
 
@@ -2162,10 +2222,27 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
 
     /* ergs to dump in a kernel-weighted fashion */
     if (props->adaf_wind_mass_loading == 0.f) {
-      bp->adaf_energy_to_dump =
+      const double E_new =
           adaf_ramp * get_black_hole_coupling(bp, props, cosmo, phys_const) *
           props->adaf_disk_efficiency * bp->accretion_rate * c * c * dt;
+      if (props->adaf_energy_reservoir) {
+        /* Offer the new energy and what was left in the reservoir. The gas
+         * takes up at most its capacity (summed in this step's swallow loop
+         * with the feedback loop's caps); the rest stays in the reservoir.
+         * min(offered, capacity) is exact when every particle is below or
+         * every particle is above its cap; in between a little more
+         * leaves the reservoir than the gas takes, so energy is never
+         * created. */
+        const double E_offer = bp->adaf_energy_reservoir + E_new;
+        bp->adaf_energy_to_dump = E_offer;
+        bp->adaf_energy_reservoir =
+            E_offer - fmin(E_offer, (double)bp->adaf_capacity);
+        bp->fb_adaf_E_kept_step = bp->adaf_energy_reservoir;
+      } else {
+        bp->adaf_energy_to_dump = E_new;
+      }
       bp->fb_adaf_E_step = bp->adaf_energy_to_dump;
+      bp->fb_adaf_E_new_step = E_new;
     } else {
       const float adaf_v2 = bp->v_kick * bp->v_kick;
       const float mass_this_step =
@@ -2222,6 +2299,17 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
                       jet_velocity * jet_velocity * jet_ramp;
       bp->fb_jet_E += bp->jet_power * dt;
     }
+  }
+
+  /* Let the jet reservoir decay on the accretion (1) or feedback (2)
+   * time-scale, so jets are launched close to when the mass was accreted.
+   * The decayed mass is never launched. Done every step, also when the BH
+   * is not in a jet state. */
+  if (props->jet_reservoir_decay && bp->jet_mass_reservoir > 0.f) {
+    const double decay_rate = (props->jet_reservoir_decay == 2)
+                                  ? feedback_rate_inv
+                                  : accretion_rate_inv;
+    bp->jet_mass_reservoir *= exp(-dt * decay_rate);
   }
 
   if (bp->subgrid_mass < bp->mass) {
@@ -2324,7 +2412,7 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       " fbondi=%g"
       " felig=%g EadafAvail=%g EadafKick=%g EadafHeat=%g EadafLostV=%g"
       " EadafLostT=%g Ejet=%g MadafKick=%g MadafHeat=%g EjetKick=%g"
-      " EjetHeat=%g MjetKick=%g\n",
+      " EjetHeat=%g MjetKick=%g EadafRes=%g EadafDecay=%g\n",
       cosmo->z, bp->id, galaxy_mstar * props->mass_to_solar_mass,
       galaxy_sfr_details * props->mass_to_solar_mass / props->time_to_yr,
       bp->mass * props->mass_to_solar_mass,
@@ -2371,7 +2459,8 @@ __attribute__((always_inline)) INLINE static void black_holes_prepare_feedback(
       bp->fb_adaf_M_kick * props->mass_to_solar_mass,
       bp->fb_adaf_M_heat * props->mass_to_solar_mass,
       bp->fb_jet_E_kick * E_cgs, bp->fb_jet_E_heat * E_cgs,
-      bp->fb_jet_M_kick * props->mass_to_solar_mass);
+      bp->fb_jet_M_kick * props->mass_to_solar_mass,
+      bp->adaf_energy_reservoir * E_cgs, bp->fb_adaf_E_decayed * E_cgs);
 #endif
 
 #ifdef RT_KIARA

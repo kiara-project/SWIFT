@@ -160,7 +160,6 @@ __attribute__((always_inline)) INLINE static void rt_init_grackle(
     grackle_chemistry_data->sne_shockspeed = 100.0;
     grackle_chemistry_data->dust_grainsize = 0.1;
     grackle_chemistry_data->dust_growth_densref = 1.673e-24;
-    grackle_chemistry_data->dust_growth_tauref = 1.0;
     // Enable dust temperature calculation using ISRF
     grackle_chemistry_data->metal_cooling = 1;
     grackle_chemistry_data->dust_chemistry = 1;

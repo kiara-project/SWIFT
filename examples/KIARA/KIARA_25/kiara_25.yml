@@ -98,8 +98,8 @@ Stars:
 BlackHoles:
   target_neighbours:                  64                    # Number of neighbours (same as SPH)
   h_tolerance:                  7e-3
-  h_max:                        0.00500                 # max BH search radius in Mpc
-  h_min:                        0.00125                 # min BH search radius in Mpc
+  h_max:                        4 eps                   # max BH smoothing length: co-moving Mpc, or '<x> eps' = x times the Plummer baryon softening (10 ckpc here)
+  h_min:                        0.5 eps                 # min BH smoothing length: co-moving Mpc, or '<x> eps' = x times the Plummer baryon softening (1.25 ckpc here)
 
 FOF:
   basename:                        fof_halo_output      # Filename for the FOF halo catalogues.
@@ -190,14 +190,19 @@ KIARACooling:
   dust_grain_size_max_micron:   1.0                     # largest radius (micron); log-spaced in between
   dust_initial_source:          SNII                    # size spectrum of dust without a size history (SNII or AGB)
   dust_coagulation:             1                       # grain-grain coagulation between the size bins
+  dust_coagulation_boost:       5                       # factor on the coagulation rate in the molecular clouds (needs dust_collision_phases 4)
   dust_shattering:              1                       # grain-grain shattering between the size bins
   dust_grain_density:           2.4                     # grain material density for the collisions (g/cm^3)
   dust_collision_velocity_cap:  1.0                     # cap grain velocities at this x the gas velocity dispersion across the kernel (0: no cap)
-  dust_collision_phases:        1                       # 1: collisions in the cold phase for f_c of each step, the warm phase for the rest
-  dust_grain_velocity_model:    1                       # grain velocities: 0 = Li+21 (Larson), 1 = Hirashita & Aoyama 2019 (Kolmogorov)
+  dust_collision_phases:        4                       # 0: cold phase; 1: cold for f_c of each step, warm for the rest; 3: as 1, cold over the WN07 lognormal; 4: as 3, plus H2 clouds at the critical density
   dust_grain_velocity_mach_cold: 1.0                    # Hirashita & Aoyama Mach number in the cold phase
   dust_grain_velocity_mach_warm: 1.0                    # Hirashita & Aoyama Mach number in warm ISM gas
-  dust_shock_destruction_model: 1                       # SN shock destruction of the size bins: 0 same fraction of every grain, 1 Hirashita & Aoyama eps(a)
+  dust_aromatisation_time_Myr:  10                      # UV aromatisation time of carbon dust at G0 = 1 (Myr); 0 = not tracked (all carbon aromatic)
+  dust_aromatic_balance_G0:     1                       # G* of the ISM reversion of aromatic carbon, f -> G0/(G0+G*); 0 = none
+  dust_aromatic_Z_threshold:    0.15                    # Z_c (Zsun): aromatic share suppressed at low Z, f -> S G0/(G0+G*), S = 1/(1+(Z_c/Z)^4); 0 = none
+  dust_carbon_growth_Z_threshold: 0.3                   # Z_c (Zsun): carbon dust accretion growth slowed by S = 1/(1+exp((Z_c-Z)/dZ)) at low Z; 0 = none
+  dust_carbon_growth_Z_width:   0.025                   # dZ (Zsun) of S
+  dust_carbon_growth_boost:     3                       # factor on the carbon dust accretion growth rate, on top of S
   dust_oxygen_stoichiometric_cap: 1                      # 1: limit dust O to oxides of the dust Mg, Si, Ca, Fe
   H2_isrf_dissociation:         1                      # 1: G0-driven LW H2 photodissociation, self- and dust-shielded
   H2_shield_mean_density:       1                      # 1: H2 shielding column at the mean (not cold-cloud) density
@@ -237,8 +242,11 @@ KIARAFeedback:
   use_SNII_energy_from_chem5:           0               # Use SNII energy directly from star particle to gas
   use_SNIa_energy_from_chem5:           1000            # Use SNIa energy directly from star particle to gas. If >10, use SNIa energy only if age < use_SNIa_energy_from_chem5 in Myr
   dust_boost_factor:                    1.
+  dust_AGB_carbon_efficiency:           0.1             # C-rich (C/O > 1) AGB ejecta: fraction of the excess carbon C - 0.75 O condensed (default 0.2)
   stellar_enrichment_frequency:         0.0             # Factor in units of current stellar age above which to recompute stellar evol
   metal_yield_multiplier:               1.5            # Factor to multiply all chem5 metal yields
+  AGB_carbon_reference_Z:               0.008           # stars <= 10 Msun use the carbon yields of the chem5 table at this Z at all Z (0 = off)
+  SNII_carbon_factor:                   2.0             # massive-star carbon yields x this at Z >= 0.02, falling to x1 at Z = 0.008
   FIRE_velocity_normalization:          3.0             # Normalization from Muratov
   FIRE_velocity_slope:                  0.12            # Muratov+15: 0.12
   FIRE_velocity_Hz_exponent:            0.33333333      # v_circ for the wind speed ~ (H/H0)^this (1/3 = Dutton+11, fixed halo mass)
@@ -247,11 +255,12 @@ KIARAFeedback:
   FIRE_eta_normalization:               9.0            #
   FIRE_eta_break_Msun:                  5.2e9           #
   FIRE_eta_lower_slope:                 -0.317          # Angles-Alcazar+17: -0.317
+  #FIRE_eta_lower_slope_EOR:            -0.317          # (optional) slope below the break at z > 6, pivoting at the stellar mass floor (default: FIRE_eta_lower_slope)
   FIRE_eta_upper_slope:                 -0.761          # Angles-Alcazar+17: -0.761
   wind_velocity_suppression_redshift:   -11.
   wind_eta_suppression_redshift:        -11.
   metal_dependent_vwind:                0               # 0=Off, 1=vwind boost, 2=eta boost, 3=both boost
-  cold_wind_temperature_K:              8000            #
+  cold_wind_temperature_K:              8000            # 0 = winds keep their own temperature
   hot_wind_temperature_K:               8000            # converted to K from erg/g released by 1 SN per ~100Mo
   minimum_galaxy_stellar_mass_Msun:     32 mgas       # Floor for M* in the FIRE wind formula (Msun, or '<x> mgas'; 5.8e8 Msun at the calibration resolution)
   minimum_galaxy_stellar_mass_vwind_Msun: 32 mgas     # Floor for M* in the wind speed only (optional, default minimum_galaxy_stellar_mass_Msun; must be > 0)
@@ -300,8 +309,13 @@ ObsidianAGN:
   jet_velocity_km_s:                    5000.         # Jet velocity. If jet_velocity_cold set, then speed at f_gas = 0
   jet_velocity_cold_km_s:               2000.         # speed at f_gas = 1 (0 = off)
   jet_subgrid_velocity_km_s:            100000.          # Subgrid jet velocity in km/s, sets the small-scale mass loading.
+  adaf_f_accretion_max:                 1.              # upper limit to the ADAF f_accretion (1 = none); low-spin BHs keep most of their inflow
   jet_launch_dir:                       4               # Direction of jet launch: 0=random, 1=L_gas, 2=L_BH, 3=outwards
   jet_minimum_reservoir_mass_Msun:      2 mgas        # Mass that must build up in the jet reservoir before the jet releases energy, ~2 particle masses (Msun, or '<x> mgas'; 3.6e7 Msun at the calibration resolution)
+  jet_reservoir_decay:                  0             # decay of the jet mass reservoir (decayed mass not launched): 0 = none, 1 = on the accretion time-scale (t_dyn / dynamical_time_factor), 2 = on the feedback time-scale
+  adaf_energy_reservoir:                0             # 1 = ADAF energy the gas cannot take up (above the kick/temperature caps) is kept for later steps, decaying on the feedback time-scale
+  feedback_time_factor:                 10.           # feedback time-scale in units of the accretion time-scale (jet_reservoir_decay 2, adaf_energy_reservoir)
+  feedback_time_halo_factor:            0.            # if > 0, feedback time-scale = this x the halo free-fall time pi/(sqrt(800) H(z)) instead
   jet_velocity_scaling_with_BH_mass:    0.0             # Scaling of jet_velocity with MBH for MBH>1e9
   lum_thresh_always_jet_1e45_erg_s:     1.0             # If BH accr rate gives a luminosity above this in units of 10^45 erg/s, always launch a jet
   jet_decouple_time_factor:             2.e-4

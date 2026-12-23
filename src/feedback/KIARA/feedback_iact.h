@@ -421,10 +421,13 @@ __attribute__((always_inline)) INLINE static void feedback_kick_gas_around_star(
                          hydro_get_physical_density(pj, cosmo));
 
     /* DO WIND HEATING: cold winds are at cold_wind_temperature_K for the
-     * particle's own mean molecular weight (the one the cooling uses) */
-    double u_new = fb_props->cold_wind_temperature *
-                   fb_props->temp_to_u_factor_mu1 *
-                   cooling_get_inverse_mu(xpj);
+     * particle's own mean molecular weight (the one the cooling uses), or
+     * keep their own temperature if it is 0 */
+    double u_new =
+        (fb_props->cold_wind_temperature > 0.f)
+            ? fb_props->cold_wind_temperature *
+                  fb_props->temp_to_u_factor_mu1 * cooling_get_inverse_mu(xpj)
+            : hydro_get_physical_internal_energy(pj, xpj, cosmo);
     if (!fb_props->use_firehose_model) {
       float galaxy_stellar_mass = si->galaxy_data.stellar_mass;
 
@@ -794,6 +797,9 @@ feedback_do_chemical_enrichment_of_gas_around_star(
   const double *source_shape =
       fb_props->dust_source_shape[si->feedback_data.dust_source_agb];
   double bin_mass[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS];
+  const double carbon_before =
+      pj->cooling_data.dust_mass_fraction[dust_element_C] *
+      pj->cooling_data.dust_mass;
   kiara_dust_bin_masses(pj->cooling_data.dust_size_distribution,
                         pj->cooling_data.dust_mass,
                         pj->cooling_data.dust_mass_fraction[dust_element_C],
@@ -874,6 +880,13 @@ feedback_do_chemical_enrichment_of_gas_around_star(
                                                        (1. - f_C) * dust};
     kiara_dust_set_distribution(pj->cooling_data.dust_size_distribution,
                                 bin_mass, m_material, source_shape);
+
+    /* The star's carbon dust is not aromatic: it dilutes the aromatic share */
+    if (fb_props->dust_aromatic_tracking &&
+        m_material[kiara_dust_carbonaceous] > carbon_before)
+      pj->cooling_data.dust_aromatic_fraction *=
+          (float)(fmax(carbon_before, 0.) /
+                  m_material[kiara_dust_carbonaceous]);
   }
 #endif
 

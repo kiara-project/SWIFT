@@ -138,8 +138,10 @@ typedef struct
   /* Size-resolved dust: fraction of the dust mass in each material (carbonaceous, silicate) and grain-size bin, the bin
    * radii (micron), and the grain surface area per dust mass relative to 0.1 micron grains (0.1 micron / a_eff) */
   double dust_bins[KIARA_DUST_N_MATERIALS][KIARA_DUST_N_BINS];
+  double dust_aromatic_fraction;  // aromatic share of the carbonaceous dust
   const double *dust_grain_sizes;
   double dust_area_factor;
+  double dust_growth_weight;  // fraction of the step the dust can grow by accretion (the cold fraction in the subgrid ISM), 1 by default
 #endif
 
 } grackle_part_data;
@@ -167,6 +169,7 @@ static inline void crackle_init_part(grackle_part_data *gp)
 {
 	gp->edot = gp->edot_ext = gp->edot_end = gp->dedot = gp->HIdot = gp->H2Idot = gp->fSShHI = gp->fSShHeI = gp->fSShHeII = gp->rhoH = gp->rhoHe = gp->rhoH2 = gp->mmw = gp->tgas = gp->logtem = gp->delta_HI = gp->delta_HII = gp->delta_HeI = gp->delta_HeII = gp->delta_HeIII = gp->delta_HM = gp->delta_H2I = gp->delta_H2II = gp->delta_e = 0.;
 	gp->tdust = -1.;  // initialize to negative value so it makes an initial guess
+	gp->dust_growth_weight = 1.;
 	gp->verbose = 0;
 	gp->freeze_shielding = 0;
 	gp->fixed_energy = 0;

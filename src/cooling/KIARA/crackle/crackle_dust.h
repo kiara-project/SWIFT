@@ -116,13 +116,29 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 
 	/* Dust growth: metals accreted from gas to dust; only allowed when in ISM. As in evolve_dust(), for grains of
 	 * radius a_eff */
-	if (ism_flag) {
+	/* Only for the fraction of the step the dust spends in a cold phase (dust_growth_weight) */
+	if (ism_flag && gp->dust_growth_weight > 0.) {
 	    const double tau_ref = DUST_GROWTH_TAU_GYR * 1.e9 * sec_per_year / units->time_units;
-	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas);
+	    const double tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas) / gp->dust_growth_weight;
+	    /* Below the metallicity Z_c carbon grows more slowly, by S = 1 / (1 + exp((Z_c - Z) / dZ)): in metal-poor,
+	     * weakly shielded clouds the accreted carbon mantles are photo-processed and eroded rather than retained
+	     * (the carbon-poor, silicate-dominated dust of the SMC; Weingartner & Draine 2001, Jones et al. 2013), and
+	     * growth switches on over the width dZ as accretion runs away once its time scale falls below the ISM
+	     * cycling time (the critical metallicity of Asano et al. 2013). Z counts gas and dust metals. The factor
+	     * dust_carbon_growth_boost (unset, 0, means 1) multiplies it, so carbon grows that much faster than
+	     * silicate well above Z_c. */
+	    double carbon_growth_factor = chemistry->dust_carbon_growth_boost > 0. ? chemistry->dust_carbon_growth_boost : 1.;
+	    if (chemistry->dust_carbon_growth_Z_threshold > 0. && chemistry->dust_carbon_growth_Z_width > 0.) {
+		const double metallicity = (gp->metal_density + gp->dust_density) /
+		                           (gp->density * chemistry->SolarMetalFractionByMass);
+		const double x = (chemistry->dust_carbon_growth_Z_threshold - metallicity) / chemistry->dust_carbon_growth_Z_width;
+		carbon_growth_factor /= 1. + exp(fmin(x, 600.));
+	    }
 	    for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++){
 		const double rhomet = gp->gas_metalDensity[k] + gp->dust_metalDensity[k];
-		const double tau_accr = tau_accr0 * chemistry->SolarAbundances[k] * gp->density / (gp->gas_metalDensity[k]+tiny)
-		                        * (a_eff[crackle_dust_material(k)] / a_ref);
+		double tau_accr = tau_accr0 * chemistry->SolarAbundances[k] * gp->density / (gp->gas_metalDensity[k]+tiny)
+		                  * (a_eff[crackle_dust_material(k)] / a_ref);
+		if (crackle_dust_material(k) == kiara_dust_carbonaceous) tau_accr /= fmax(carbon_growth_factor, tiny);
 		drho_grow[k] = min((gp->gas_metalDensity[k] / rhomet) * (gp->dust_metalDensity[k]/tau_accr) * dtit, DUST_FRAC_CAP * gp->gas_metalDensity[k]);
 	    }
 	}
@@ -130,21 +146,16 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	/* Dust destruction, acting on the bins */
 	for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++)
 	    for (i=0; i<KIARA_DUST_N_BINS; i++) after[mat][i] = mass[mat][i];
-	/* SNe shocks: the fraction of the dust that evolve_dust() destroys, taken either as the same fractional loss of
-	 * every grain (dust_shock_destruction_model 0) or with the size-dependent efficiency of Hirashita & Aoyama (2019,
-	 * Eq. 10), mostly from the small grains (model 1) */
+	/* SNe shocks: the fraction of the dust that evolve_dust() destroys, taken with the size-dependent efficiency of
+	 * Hirashita & Aoyama (2019, Eq. 10), mostly from the small grains */
 	if (gp->SNe_density > tiny) {
 	    const double mass_unit = units->density_units * units->length_units * units->length_units * units->length_units;
 	    const double rhogas = gp->density - gp->dust_density;
 	    const double Ms100 = 6800.0*chemistry->sne_coeff*(100.0/chemistry->sne_shockspeed)*(100.0/chemistry->sne_shockspeed) * SolarMass / mass_unit;
 	    const double f_shocked = min((Ms100 * gp->SNe_density) / rhogas, 1.);
 	    const double f_lost = min(f_shocked * chemistry->dust_destruction_eff, 1.);
-	    const double scale = cbrt(1. - f_lost);
 	    for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++) {
-		if (chemistry->dust_shock_destruction_model == 1)
-		    kiara_dust_shock_destruction_ha19(radius, after[mat], f_lost, out);
-		else
-		    kiara_dust_radius_remap(radius, after[mat], 0., scale, 1, out);
+		kiara_dust_shock_destruction_ha19(radius, after[mat], f_lost, out);
 		for (i=0; i<KIARA_DUST_N_BINS; i++) after[mat][i] = out[i];
 	    }
 	}
@@ -188,6 +199,30 @@ static inline void evolve_dust_binned(grackle_part_data *gp, chemistry_data *che
 	double m_new[KIARA_DUST_N_MATERIALS];
 	for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++) m_new[mat] = 0.;
 	for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++) m_new[crackle_dust_material(k)] += gp->dust_metalDensity[k];
+
+	/* Aromatic share of the carbon dust: diluted by the newly accreted (aliphatic) carbon, raised by UV aromatisation */
+	if (chemistry->dust_aromatisation_time_Myr > 0.) {
+	    const double tau_arom = chemistry->dust_aromatisation_time_Myr * 1.e6 * sec_per_year / units->time_units;
+	    const int carbon = kiara_dust_carbonaceous;
+	    /* isrf_habing < 0 flags gas outside the subgrid ISM: no UV processing or reversion there */
+	    const double in_ism = (gp->isrf_habing >= 0.) ? 1. : 0.;
+	    const double uv = fmax(gp->isrf_habing, 0.);
+	    /* Below the metallicity Z_c, the fraction 1 - S(Z) of the UV processing reverts aromatic carbon instead
+	     * (the PAH deficit of metal-poor galaxies, Draine et al. 2007; Remy-Ruyer et al. 2015): the relaxation
+	     * time is unchanged and f relaxes to S(Z) G0 / (G0 + G*), with S = 1 / (1 + (Z_c / Z)^4). Z counts gas
+	     * and dust metals. */
+	    double aromatic_share_limit = 1.;
+	    if (chemistry->dust_aromatic_Z_threshold > 0.) {
+		const double metallicity = (gp->metal_density + gp->dust_density) /
+		                           (gp->density * chemistry->SolarMetalFractionByMass);
+		const double ratio = chemistry->dust_aromatic_Z_threshold / fmax(metallicity, tiny);
+		aromatic_share_limit = 1. / (1. + ratio * ratio * ratio * ratio);
+	    }
+	    gp->dust_aromatic_fraction = kiara_dust_aromatic_update(
+	        gp->dust_aromatic_fraction, m_mat[carbon] - dm_dest[carbon], m_new[carbon],
+	        aromatic_share_limit * uv * dtit / tau_arom,
+	        in_ism * (chemistry->dust_aromatic_balance_G0 + (1. - aromatic_share_limit) * uv) * dtit / tau_arom);
+	}
 	for (mat=0; mat<KIARA_DUST_N_MATERIALS; mat++) {
 	    double left = 0.;
 	    for (i=0; i<KIARA_DUST_N_BINS; i++) { left += after[mat][i]; gp->dust_bins[mat][i] = 0.; }
@@ -224,9 +259,9 @@ static inline void evolve_dust(grackle_part_data *gp, chemistry_data *chemistry,
         for (k=0; k<NUM_METAL_SPECIES_GRACKLE; k++) drho[k] = 0.;
 
 	// Dust growth: metals accreted from gas to dust; only allowed when in ISM
-	if (ism_flag) {
+	if (ism_flag && gp->dust_growth_weight > 0.) {
             tau_ref = DUST_GROWTH_TAU_GYR * 1.e9 * sec_per_year / units->time_units;
-            tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas); 
+            tau_accr0 = tau_ref * (chemistry->dust_growth_densref/dens_cgs) * sqrt(gp->tdust/gp->tgas) / gp->dust_growth_weight;
             for (k=1; k<NUM_METAL_SPECIES_GRACKLE; k++){
 		//gp->dust_metalDensity[k] = fmax(gp->dust_metalDensity[k], tiny);
                 rhomet[k] = gp->gas_metalDensity[k] + gp->dust_metalDensity[k];
