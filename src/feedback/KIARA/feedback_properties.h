@@ -211,14 +211,6 @@ struct feedback_props {
   /*! FIRE velocity slope */
   float FIRE_velocity_slope;
 
-  /*! Power of H(z)/H0 in the circular velocity used for the wind speed (1/3
-   * = Dutton+11 scaling, i.e. a fixed-mass halo) */
-  float FIRE_velocity_Hz_exponent;
-
-  /*! Cap on the extra circular-velocity factor (H/H0)^(exponent - 1/3);
-   * <= 0 means no cap */
-  float FIRE_velocity_Hz_max_boost;
-
   /*! Normalization for the mass loading curve */
   float FIRE_eta_normalization;
 
@@ -228,10 +220,6 @@ struct feedback_props {
 
   /*! The power-law slope of eta below FIRE_eta_break */
   float FIRE_eta_lower_slope;
-
-  /*! The power-law slope of eta below FIRE_eta_break at z > 6, pivoting at
-   * minimum_galaxy_stellar_mass (default: FIRE_eta_lower_slope) */
-  float FIRE_eta_lower_slope_EOR;
 
   /*! The power-law slope of eta above FIRE_eta_break */
   float FIRE_eta_upper_slope;
@@ -266,33 +254,11 @@ struct feedback_props {
   /*! The minimum galaxy stellar mass in internal units */
   float minimum_galaxy_stellar_mass;
 
-  /*! The minimum galaxy stellar mass for the wind speed only, in internal
-   * units (default minimum_galaxy_stellar_mass) */
-  float minimum_galaxy_stellar_mass_vwind;
-
   /*! Direction to launch wind: 0=random, 1=v x a, 2=outwards */
   float kick_direction_flag;
 
   /*! Added scatter to the wind velocities */
   float kick_velocity_scatter;
-
-  /*! Slope of the wind velocity boost with the host galaxy SFR surface
-   * density, v_w -> v_w (Sigma_SFR / pivot)^slope (0 = off) */
-  float vwind_sigma_sfr_slope;
-
-  /*! Pivot SFR surface density (Msun/yr/kpc^2) of the wind velocity boost */
-  float vwind_sigma_sfr_pivot;
-
-  /*! Minimum and maximum factors of the wind velocity boost */
-  float vwind_sigma_sfr_min_factor;
-  float vwind_sigma_sfr_max_factor;
-
-  /*! Floor on the galaxy's star-forming radius (physical kpc) */
-  float vwind_sigma_sfr_min_radius_kpc;
-
-  /*! Slope of the mass loading with the same factor, eta -> eta
-   * factor^-eta_slope (0 = off, 2 = wind energy unchanged) */
-  float vwind_sigma_sfr_eta_slope;
 
   /*! max decoupling time is (this factor) * current Hubble time */
   float wind_decouple_time_factor;
@@ -325,8 +291,9 @@ struct feedback_props {
   /*! ...or once its Mach number relative to the ambient gas is below this */
   float jet_recouple_mach;
 
-  /*! Log each recoupling of a BH-launched (jet or wind) particle? */
-  int bh_recouple_log;
+  /*! Log every wind launch (WIND_LOG lines)? Off by default: one line per
+   * kick makes very large log files */
+  int wind_log;
 
   /*! Fraction of wind particles (by ID) whose recouplings, of any kind of
    * wind, are logged with the reason (WIND_RECOUPLE lines; 0 = none) */

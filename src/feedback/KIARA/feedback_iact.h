@@ -29,8 +29,6 @@
 
 #include <assert.h>
 
-#define KIARA_WIND_LOG
-
 /**
  * @brief Set direction of stellar feedback kick
  *
@@ -421,13 +419,10 @@ __attribute__((always_inline)) INLINE static void feedback_kick_gas_around_star(
                          hydro_get_physical_density(pj, cosmo));
 
     /* DO WIND HEATING: cold winds are at cold_wind_temperature_K for the
-     * particle's own mean molecular weight (the one the cooling uses), or
-     * keep their own temperature if it is 0 */
-    double u_new =
-        (fb_props->cold_wind_temperature > 0.f)
-            ? fb_props->cold_wind_temperature *
-                  fb_props->temp_to_u_factor_mu1 * cooling_get_inverse_mu(xpj)
-            : hydro_get_physical_internal_energy(pj, xpj, cosmo);
+     * particle's own mean molecular weight (the one the cooling uses) */
+    double u_new = fb_props->cold_wind_temperature *
+                   fb_props->temp_to_u_factor_mu1 *
+                   cooling_get_inverse_mu(xpj);
     if (!fb_props->use_firehose_model) {
       float galaxy_stellar_mass = si->galaxy_data.stellar_mass;
 
@@ -532,53 +527,49 @@ __attribute__((always_inline)) INLINE static void feedback_kick_gas_around_star(
       xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
       xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
       xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
-      xpj->feedback_data.bh_launch_time = cosmo->time;
       xpj->feedback_data.bh_launch_type = 3;
     }
 
     /* Kicked and handled */
     pj->feedback_data.kick_id = -1;
 
-#ifdef KIARA_WIND_LOG
-    /** Log the wind event.
-     * z starid gasid dt M* vkick vkx vky vkz h x y z vx vy vz T rho v_sig tdec
-     * Ndec Z
-     */
-    const float length_convert = cosmo->a * fb_props->length_to_kpc;
-    const float velocity_convert = cosmo->a_inv / fb_props->kms_to_internal;
-    const float rho_convert = cosmo->a3_inv * fb_props->rho_to_n_cgs;
-    const float u_convert =
-        cosmo->a_factor_internal_energy /
-        (fb_props->temp_to_u_factor_mu1 * cooling_get_inverse_mu(xpj));
-    /* Collect information about galaxy that the particle belongs to */
-    const float galaxy_mstar = si->galaxy_data.stellar_mass;
-    const float galaxy_ssfr = si->galaxy_data.specific_sfr;
+    if (fb_props->wind_log) {
+      /* Optional log of every wind launch (KIARAFeedback:wind_log) */
+      const float length_convert = cosmo->a * fb_props->length_to_kpc;
+      const float velocity_convert = cosmo->a_inv / fb_props->kms_to_internal;
+      const float rho_convert = cosmo->a3_inv * fb_props->rho_to_n_cgs;
+      const float u_convert =
+          cosmo->a_factor_internal_energy /
+          (fb_props->temp_to_u_factor_mu1 * cooling_get_inverse_mu(xpj));
+      /* Collect information about galaxy that the particle belongs to */
+      const float galaxy_mstar = si->galaxy_data.stellar_mass;
+      const float galaxy_ssfr = si->galaxy_data.specific_sfr;
 
-    message(
-        "WIND_LOG z=%.5f sid=%lld mlaunch=%g mkicked=%g Nkicked=%g zbirth=%g "
-        "M*=%g sSFR=%g pid=%lld vw=%g vwx=%g vwy=%g vwz=%g h=%g x=%g "
-        "y=%g z=%g vx=%g vy=%g vz=%g "
-        "T=%g nH=%g tdel=%g Ndec=%d fZ=%g",
-        cosmo->z, si->id,
-        si->feedback_data.mass_to_launch * fb_props->mass_to_solar_mass,
-        si->feedback_data.total_mass_kicked * fb_props->mass_to_solar_mass,
-        si->feedback_data.total_mass_kicked / si->mass,
-        1.f / si->birth_scale_factor - 1.f,
-        galaxy_mstar * fb_props->mass_to_solar_mass,
-        galaxy_ssfr / fb_props->time_to_yr, pj->id,
-        fabs(wind_velocity) * velocity_convert,
-        prefactor * dir[0] * velocity_convert,
-        prefactor * dir[1] * velocity_convert,
-        prefactor * dir[2] * velocity_convert, pj->h * length_convert,
-        pj->x[0] * length_convert, pj->x[1] * length_convert,
-        pj->x[2] * length_convert, xpj->v_full[0] * velocity_convert,
-        xpj->v_full[1] * velocity_convert, xpj->v_full[2] * velocity_convert,
-        hydro_get_comoving_internal_energy(pj, xpj) * u_convert,
-        pj->rho * rho_convert,
-        pj->feedback_data.decoupling_delay_time * fb_props->time_to_Myr,
-        pj->feedback_data.number_of_times_decoupled,
-        pj->chemistry_data.metal_mass_fraction_total);
-#endif
+      message(
+          "WIND_LOG z=%.5f sid=%lld mlaunch=%g mkicked=%g Nkicked=%g zbirth=%g "
+          "M*=%g sSFR=%g pid=%lld vw=%g vwx=%g vwy=%g vwz=%g h=%g x=%g "
+          "y=%g z=%g vx=%g vy=%g vz=%g "
+          "T=%g nH=%g tdel=%g Ndec=%d fZ=%g",
+          cosmo->z, si->id,
+          si->feedback_data.mass_to_launch * fb_props->mass_to_solar_mass,
+          si->feedback_data.total_mass_kicked * fb_props->mass_to_solar_mass,
+          si->feedback_data.total_mass_kicked / si->mass,
+          1.f / si->birth_scale_factor - 1.f,
+          galaxy_mstar * fb_props->mass_to_solar_mass,
+          galaxy_ssfr / fb_props->time_to_yr, pj->id,
+          fabs(wind_velocity) * velocity_convert,
+          prefactor * dir[0] * velocity_convert,
+          prefactor * dir[1] * velocity_convert,
+          prefactor * dir[2] * velocity_convert, pj->h * length_convert,
+          pj->x[0] * length_convert, pj->x[1] * length_convert,
+          pj->x[2] * length_convert, xpj->v_full[0] * velocity_convert,
+          xpj->v_full[1] * velocity_convert, xpj->v_full[2] * velocity_convert,
+          hydro_get_comoving_internal_energy(pj, xpj) * u_convert,
+          pj->rho * rho_convert,
+          pj->feedback_data.decoupling_delay_time * fb_props->time_to_Myr,
+          pj->feedback_data.number_of_times_decoupled,
+          pj->chemistry_data.metal_mass_fraction_total);
+    }
   }
 }
 

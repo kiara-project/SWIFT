@@ -1913,10 +1913,6 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:FIRE_velocity_normalization");
   fp->FIRE_velocity_slope =
       parser_get_param_double(params, "KIARAFeedback:FIRE_velocity_slope");
-  fp->FIRE_velocity_Hz_exponent = parser_get_opt_param_float(
-      params, "KIARAFeedback:FIRE_velocity_Hz_exponent", 1.f / 3.f);
-  fp->FIRE_velocity_Hz_max_boost = parser_get_opt_param_float(
-      params, "KIARAFeedback:FIRE_velocity_Hz_max_boost", 0.f);
   fp->FIRE_eta_normalization =
       parser_get_param_double(params, "KIARAFeedback:FIRE_eta_normalization");
   fp->FIRE_eta_break =
@@ -1924,9 +1920,6 @@ void feedback_props_init(struct feedback_props *fp,
   fp->FIRE_eta_break *= fp->solar_mass_to_mass;
   fp->FIRE_eta_lower_slope =
       parser_get_param_double(params, "KIARAFeedback:FIRE_eta_lower_slope");
-  fp->FIRE_eta_lower_slope_EOR = parser_get_opt_param_float(
-      params, "KIARAFeedback:FIRE_eta_lower_slope_EOR",
-      fp->FIRE_eta_lower_slope);
   fp->FIRE_eta_upper_slope =
       parser_get_param_double(params, "KIARAFeedback:FIRE_eta_upper_slope");
 
@@ -1959,49 +1952,11 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:minimum_galaxy_stellar_mass_Msun",
       fp->solar_mass_to_mass);
 
-  /* Floor for the wind speed only (the mass loading keeps the floor above);
-   * same as minimum_galaxy_stellar_mass_Msun unless given */
-  if (parser_does_param_exist(
-          params, "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun")) {
-    fp->minimum_galaxy_stellar_mass_vwind = parser_get_param_mass(
-        params, "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun",
-        fp->solar_mass_to_mass);
-    if (fp->minimum_galaxy_stellar_mass_vwind == 0.f)
-      error(
-          "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun must be > 0 "
-          "(stars outside galaxies would get no wind speed).");
-  } else {
-    fp->minimum_galaxy_stellar_mass_vwind = fp->minimum_galaxy_stellar_mass;
-  }
-
   fp->kick_direction_flag = parser_get_opt_param_double(
       params, "KIARAFeedback:kick_direction_flag", 1);
 
   fp->kick_velocity_scatter =
       parser_get_param_double(params, "KIARAFeedback:kick_velocity_scatter");
-
-  fp->vwind_sigma_sfr_slope = parser_get_opt_param_float(
-      params, "KIARAFeedback:vwind_sigma_sfr_slope", 0.f);
-  fp->vwind_sigma_sfr_pivot = parser_get_opt_param_float(
-      params, "KIARAFeedback:vwind_sigma_sfr_pivot_Msun_yr_kpc2", 0.1f);
-  fp->vwind_sigma_sfr_min_factor = parser_get_opt_param_float(
-      params, "KIARAFeedback:vwind_sigma_sfr_min_factor", 0.5f);
-  fp->vwind_sigma_sfr_max_factor = parser_get_opt_param_float(
-      params, "KIARAFeedback:vwind_sigma_sfr_max_factor", 2.f);
-  fp->vwind_sigma_sfr_min_radius_kpc = parser_get_opt_param_float(
-      params, "KIARAFeedback:vwind_sigma_sfr_min_radius_kpc", 0.25f);
-  fp->vwind_sigma_sfr_eta_slope = parser_get_opt_param_float(
-      params, "KIARAFeedback:vwind_sigma_sfr_eta_slope", 0.f);
-  if (fp->vwind_sigma_sfr_eta_slope != 0.f && fp->vwind_sigma_sfr_slope == 0.f)
-    error(
-        "KIARAFeedback:vwind_sigma_sfr_eta_slope needs a non-zero "
-        "vwind_sigma_sfr_slope");
-  if (fp->vwind_sigma_sfr_slope != 0.f &&
-      (fp->vwind_sigma_sfr_pivot <= 0.f ||
-       fp->vwind_sigma_sfr_min_factor <= 0.f ||
-       fp->vwind_sigma_sfr_max_factor < fp->vwind_sigma_sfr_min_factor ||
-       fp->vwind_sigma_sfr_min_radius_kpc <= 0.f))
-    error("Invalid KIARAFeedback:vwind_sigma_sfr_* parameters");
 
   fp->wind_decouple_time_factor = parser_get_param_double(
       params, "KIARAFeedback:wind_decouple_time_factor");
@@ -2031,10 +1986,10 @@ void feedback_props_init(struct feedback_props *fp,
       params, "KIARAFeedback:jet_recouple_nH_cgs", 0.13);
   fp->jet_recouple_mach = parser_get_opt_param_double(
       params, "KIARAFeedback:jet_recouple_mach", 10.);
-  fp->bh_recouple_log = parser_get_opt_param_int(
-      params, "KIARAFeedback:bh_recouple_log", 0);
-  if (engine_rank == 0 && fp->bh_recouple_log)
-    message("Logging BH_RECOUPLE lines for BH-launched (jet/wind) particles");
+  fp->wind_log =
+      parser_get_opt_param_int(params, "KIARAFeedback:wind_log", 0);
+  if (engine_rank == 0 && fp->wind_log)
+    message("Logging WIND_LOG lines for every wind launch");
   fp->wind_recouple_log_fraction = parser_get_opt_param_float(
       params, "KIARAFeedback:wind_recouple_log_fraction", 0.f);
   if (engine_rank == 0 && fp->wind_recouple_log_fraction > 0.f)
@@ -2046,10 +2001,8 @@ void feedback_props_init(struct feedback_props *fp,
 
   fp->cold_wind_internal_energy = parser_get_opt_param_double(
       params, "KIARAFeedback:cold_wind_temperature_K", 1.e4);
-  if (fp->cold_wind_internal_energy < 0.) {
-    error(
-        "KIARAFeedback:cold_wind_temperature_K must be >= 0 (0 = winds keep "
-        "their own temperature).");
+  if (fp->cold_wind_internal_energy <= 0.) {
+    error("KIARAFeedback:cold_wind_temperature_K must be strictly positive.");
   }
   fp->hot_wind_internal_energy = parser_get_opt_param_double(
       params, "KIARAFeedback:hot_wind_temperature_K", 1.e4);
@@ -2132,31 +2085,11 @@ void feedback_props_init(struct feedback_props *fp,
     message("Feedback FIRE velocity normalization: %g",
             fp->FIRE_velocity_normalization);
     message("Feedback FIRE velocity slope: %g", fp->FIRE_velocity_slope);
-    message(
-        "Feedback wind circular velocity scales as (H/H0)^%g, extra factor "
-        "(H/H0)^(%g - 1/3) capped at %g (0 = no cap)",
-        fp->FIRE_velocity_Hz_exponent, fp->FIRE_velocity_Hz_exponent,
-        fp->FIRE_velocity_Hz_max_boost);
     message("Feedback velocity scatter: %g", fp->kick_velocity_scatter);
-    if (fp->vwind_sigma_sfr_slope != 0.f) {
-      message(
-          "Feedback wind speed scales as (Sigma_SFR / %g Msun/yr/kpc^2)^%g, "
-          "within [%g, %g], with R_SF >= %g kpc",
-          fp->vwind_sigma_sfr_pivot, fp->vwind_sigma_sfr_slope,
-          fp->vwind_sigma_sfr_min_factor, fp->vwind_sigma_sfr_max_factor,
-          fp->vwind_sigma_sfr_min_radius_kpc);
-      if (fp->vwind_sigma_sfr_eta_slope != 0.f)
-        message("Feedback mass loading scales as that factor^-%g",
-                fp->vwind_sigma_sfr_eta_slope);
-    }
     message("Feedback FIRE eta normalization: %g", fp->FIRE_eta_normalization);
     message("Feedback FIRE eta break: %g", fp->FIRE_eta_break);
     message("Feedback FIRE eta upper slope: %g", fp->FIRE_eta_upper_slope);
     message("Feedback FIRE eta lower slope: %g", fp->FIRE_eta_lower_slope);
-    if (fp->FIRE_eta_lower_slope_EOR != fp->FIRE_eta_lower_slope)
-      message("Feedback FIRE eta lower slope at z > 6: %g (pivot at the "
-              "stellar mass floor)",
-              fp->FIRE_eta_lower_slope_EOR);
 
     if (fabs(fp->wind_velocity_suppression_redshift) != 0.f) {
       message(
@@ -2246,14 +2179,9 @@ void feedback_props_resolve_gas_mass(struct feedback_props *fp,
                                      const double m_gas) {
   parser_mass_resolve(&fp->minimum_galaxy_stellar_mass, m_gas,
                       "KIARAFeedback:minimum_galaxy_stellar_mass_Msun");
-  parser_mass_resolve(&fp->minimum_galaxy_stellar_mass_vwind, m_gas,
-                      "KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun");
   if (engine_rank == 0)
-    message(
-        "Feedback M* floor: %g Msun for the mass loading, %g Msun for the "
-        "wind speed",
-        fp->minimum_galaxy_stellar_mass * fp->mass_to_solar_mass,
-        fp->minimum_galaxy_stellar_mass_vwind * fp->mass_to_solar_mass);
+    message("Feedback M* floor for the wind speed and mass loading: %g Msun",
+            fp->minimum_galaxy_stellar_mass * fp->mass_to_solar_mass);
 }
 
 void feedback_struct_dump(const struct feedback_props *feedback, FILE *stream) {

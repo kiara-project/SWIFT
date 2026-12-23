@@ -256,36 +256,27 @@ KIARAFeedback:
   SNII_carbon_factor:                   2.0             # massive-star carbon yields x this at Z >= 0.02, falling to x1 at Z = 0.008
   FIRE_velocity_normalization:          3.0             # Normalization from Muratov
   FIRE_velocity_slope:                  0.12            # Muratov+15: 0.12
-  FIRE_velocity_Hz_exponent:            0.33333333      # v_circ for the wind speed ~ (H/H0)^this (1/3 = Dutton+11, fixed halo mass)
-  FIRE_velocity_Hz_max_boost:           1.5              # cap on the extra factor (H/H0)^(exponent - 1/3); 0 = no cap
   kick_velocity_scatter:                0.1             #
   FIRE_eta_normalization:               9.0            #
   FIRE_eta_break_Msun:                  5.2e9           #
   FIRE_eta_lower_slope:                 -0.317          # Angles-Alcazar+17: -0.317
-  #FIRE_eta_lower_slope_EOR:            -0.317          # (optional) slope below the break at z > 6, pivoting at the stellar mass floor (default: FIRE_eta_lower_slope)
   FIRE_eta_upper_slope:                 -0.761          # Angles-Alcazar+17: -0.761
   wind_velocity_suppression_redshift:   -11.
   wind_eta_suppression_redshift:        -11.
   metal_dependent_vwind:                0               # 0=Off, 1=vwind boost, 2=eta boost, 3=both boost
-  cold_wind_temperature_K:              8000            # 0 = winds keep their own temperature
+  cold_wind_temperature_K:              8000
   hot_wind_temperature_K:               8000            # converted to K from erg/g released by 1 SN per ~100Mo
   minimum_galaxy_stellar_mass_Msun:     32 mgas       # Floor for M* in the FIRE wind formula (Msun, or '<x> mgas'; 5.8e8 Msun at the calibration resolution)
-  minimum_galaxy_stellar_mass_vwind_Msun: 32 mgas     # Floor for M* in the wind speed only (optional, default minimum_galaxy_stellar_mass_Msun; must be > 0)
   wind_decouple_time_factor:            0.1            # fraction of Hubble time at launch to decouple (max)
   recouple_ism_density_nH_cgs:          0.1            # ISM threshold density for purposes of recoupling (cgs)
   recouple_density_factor:              1.e-4            # Factor below recouple_ism_density_cgs at which to recouple
   recouple_escape_kernels:              8.               # recouple a non-jet wind still/again in ISM-density ambient gas after this many launch kernel-crossing times (0 = off)
   recouple_escape_length:               1                # escape length: 0 = launch kernel, 1 = initial firehose stream radius
   recouple_escape_nH_cgs:               1.e-2            # escape-time recoupling only where ambient nH > this (default recouple_ism_density_nH_cgs; 0 = anywhere)
+  wind_log:                             0                # 1 = log every wind launch (WIND_LOG lines; very large log files)
   wind_recouple_log_fraction:           0                # fraction of winds (by ID) whose recouplings are logged with the reason (WIND_RECOUPLE lines)
   SNII_energy_multiplier:               1.0
   wind_energy_from_chem5:               1               # wind energy budget = chem5 SNII (incl. HN) + SNIa energy (not also thermal while launching), no metallicity boost; 0 = 1e51 erg per SN x metal_dependent_vwind boost
-  vwind_sigma_sfr_slope:                0.0              # v_w *= (Sigma_SFR/pivot)^slope (0 = off)
-  vwind_sigma_sfr_pivot_Msun_yr_kpc2:   0.04             # pivot galaxy SFR surface density
-  vwind_sigma_sfr_min_factor:           1.0             # clip of the v_w factor
-  vwind_sigma_sfr_max_factor:           2.0             #
-  vwind_sigma_sfr_min_radius_kpc:       0.25            # floor on the galaxy SF radius (physical)
-  vwind_sigma_sfr_eta_slope:            0.0             # eta *= factor^-eta_slope (0 = off, 2 = eta v^2 fixed)
   stellar_evolution_age_cut_Gyr:        0.1             # Stellar age in Gyr above which the enrichment is down-sampled.
   stellar_evolution_sampling_rate:      10              # Number of time-steps in-between two enrichment events for a star above the age threshold.
 
