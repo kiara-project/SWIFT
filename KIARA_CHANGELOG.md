@@ -40,6 +40,18 @@ Covered: every `romeel_dev` merge (PRs #32–#59; #59 only added changelog secti
 
 ## Unreleased (on `romeel_dev`)
 
+### Feedback clean-up and smaller log files (parameter files may have unused lines; no restarts across it)
+Options that the final calibration (s100n1024) leaves off are removed, and the per-event log lines that filled the run logs are off by default. Results are unchanged for parameter files that left these options off (checked bitwise on s3n32_det). This supersedes the corresponding entries below.
+- **Removed `KIARAFeedback:vwind_sigma_sfr_*`** (`_slope`, `_pivot_Msun_yr_kpc2`, `_min_factor`, `_max_factor`, `_min_radius_kpc`, `_eta_slope`): the wind speed and mass-loading scaling with the host galaxy's SFR surface density (b6cc4391d, 7b399532c) was not adopted. The galaxy SFR radius from the galaxy FoF stays: the G0 estimate in the cooling and the BHs use it.
+- **Removed `KIARAFeedback:FIRE_velocity_Hz_exponent` and `FIRE_velocity_Hz_max_boost`** (3c2dfba60): the calibration uses the Dutton+11 (H/H0)^(1/3) scaling, for which the extra factor is 1.
+- **Removed `KIARAFeedback:minimum_galaxy_stellar_mass_vwind_Msun`** (232743e78): the wind speed uses `minimum_galaxy_stellar_mass_Msun` again, as all calibrated runs did.
+- **Removed `KIARAFeedback:FIRE_eta_lower_slope_EOR`** (bacf8f88b), along with the unused z > 6 slope argument of the mass-loading function: in the s12.5n256_rt test (cal_hiz_2) a slope of −0.7 raised the z = 6 BH mass density 7×.
+- **Removed `KIARAFeedback:bh_recouple_log`** (2426b9b36, a diagnostic; `wind_recouple_log_fraction` logs BH winds too) and the `cold_wind_temperature_K: 0` mode (83bc8b279; 0 is an error again).
+- **New `KIARAFeedback:wind_log`** (default 0): the `WIND_LOG` line for every wind launch was compiled in unconditionally (`KIARA_WIND_LOG`) and made up about 70% of the run logs (48 GB in the first day of s100n1024). Set it to 1 to get the lines back.
+- **The "Negative net ejecta of some elements clamped" warning is only printed with `KIARA_DEBUG_CHECKS`.** It came at most enrichment steps of nearly metal-free stars (about 15% of the log lines; typically 1e-4 of the ejecta, and the clamped mass is always added back to the ejecta).
+- Both KIARA examples drop the removed lines, list `wind_log: 0`, and set `wind_recouple_log_fraction` 0.
+- The feedback properties and the gas `feedback_xpart_data` changed (`bh_launch_time` removed), so runs cannot restart across this change.
+
 ### Dust model clean-up (parameter files may need changes; no restarts across it)
 The s12.5n128 dust runs settled on dust_ps_55. This removes the options that were superseded or that failed, and makes the parts of that model that are physically motivated the defaults. It supersedes the corresponding entries under "New options" below.
 - **Removed, unused:** `KIARACooling:dust_carbon_growth_tau_threshold` (carbon growth saturates in metal-poor gas, so a suppression this gentle did almost nothing; dust_ps_49/50), `KIARACooling:dust_destruction_eff_carbon` (×3 for carbon made the curves far too steep, with negative bumps; dust_ps_37), the power-law form of the carbon growth threshold (`dust_carbon_growth_Z_width` 0), and `KIARAFeedback:dust_SNII_carbon_efficiency`, `dust_SNII_silicate_efficiency` and `dust_AGB_silicate_efficiency` (back to the hard-coded Simba values 0.15, 0.15 and 0.2; `dust_boost_factor` still scales the SNII ones). `dust_AGB_carbon_efficiency` stays.
