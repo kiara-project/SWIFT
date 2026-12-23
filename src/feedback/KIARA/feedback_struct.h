@@ -66,9 +66,6 @@ struct feedback_xpart_data {
    * kicked this particle */
   double bh_launch_pos[3];
 
-  /*! Cosmic time (internal units) of that BH kick */
-  float bh_launch_time;
-
   /*! 0 = not in a recorded flight, 1 = jet, 2 = other BH wind, 3 = stellar
    * wind (recorded only with wind_recouple_log_fraction > 0) */
   int bh_launch_type;

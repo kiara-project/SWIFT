@@ -2117,7 +2117,6 @@ runner_iact_nonsym_bh_gas_feedback(
         xpj->feedback_data.bh_launch_pos[0] = pj->x[0];
         xpj->feedback_data.bh_launch_pos[1] = pj->x[1];
         xpj->feedback_data.bh_launch_pos[2] = pj->x[2];
-        xpj->feedback_data.bh_launch_time = cosmo->time;
         xpj->feedback_data.bh_launch_type = jet_flag ? 1 : 2;
 
         /* Count number of decouplings, also reset decoupling for jets */

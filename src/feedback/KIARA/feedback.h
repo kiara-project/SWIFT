@@ -267,32 +267,6 @@ __attribute__((always_inline)) INLINE static void feedback_recouple_part(
       }
 
       /* Optional log of where and why BH-launched particles recouple */
-      if (recouple && p->decoupled != 1 && fb_props->bh_recouple_log &&
-          (xp->feedback_data.bh_launch_type == 1 ||
-           xp->feedback_data.bh_launch_type == 2)) {
-        double d2 = 0.;
-        float v2 = 0.f;
-        for (int k = 0; k < 3; k++) {
-          double dx = p->x[k] - xp->feedback_data.bh_launch_pos[k];
-          const double box = e->s->dim[k];
-          if (dx > 0.5 * box) dx -= box;
-          if (dx < -0.5 * box) dx += box;
-          d2 += dx * dx;
-          v2 += xp->v_full[k] * xp->v_full[k];
-        }
-        const double t_flight =
-            (cosmo->time - xp->feedback_data.bh_launch_time) *
-            fb_props->time_to_Myr;
-        const float u_phys = hydro_get_physical_internal_energy(p, xp, cosmo);
-        message(
-            "BH_RECOUPLE: z=%.4f id=%lld type=%d reason=%d t_flight=%.3g Myr "
-            "dist=%.3g pkpc v=%.4g km/s nH=%.3g T=%.3g",
-            cosmo->z, p->id, xp->feedback_data.bh_launch_type, reason, t_flight,
-            sqrt(d2) * cosmo->a * fb_props->length_to_kpc,
-            sqrtf(v2) * cosmo->a_inv / fb_props->kms_to_internal, rho_nH_cgs,
-            u_phys / fb_props->temp_to_u_factor);
-      }
-
       if (recouple && p->decoupled == 1) {
         /* If it is recoupling, do one more decoupled step to set timestep etc
          * (state 2 only when it recouples: a jet waiting for its density or
@@ -505,7 +479,6 @@ __attribute__((always_inline)) INLINE static void feedback_first_init_part(
   xp->feedback_data.bh_launch_pos[0] = 0.;
   xp->feedback_data.bh_launch_pos[1] = 0.;
   xp->feedback_data.bh_launch_pos[2] = 0.;
-  xp->feedback_data.bh_launch_time = 0.f;
   xp->feedback_data.bh_launch_type = 0;
 }
 
@@ -526,14 +499,12 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_spart(
  *        in code units
  *
  * The circular velocity follows from the galaxy stellar mass (Dutton+11,
- * scaled with (H/H0)^(1/3), or (H/H0)^FIRE_velocity_Hz_exponent with the
- * extra factor capped at FIRE_velocity_Hz_max_boost); the wind speed is
- * FIRE_velocity_normalization
+ * scaled with (H/H0)^(1/3)); the wind speed is FIRE_velocity_normalization
  * times v_circ (with an optional power of v_circ/200 km/s), with a uniform
  * random scatter and an optional high-redshift suppression.
  *
  * @param galaxy_stellar_mass Host galaxy stellar mass (internal units),
- * floored at minimum_galaxy_stellar_mass_vwind.
+ * floored at minimum_galaxy_stellar_mass.
  * @param sp_id ID of the launching #spart (seeds the random scatter).
  * @param cosmo The cosmological model.
  * @param fb_props Properties of the feedback scheme.
@@ -551,8 +522,8 @@ feedback_compute_kick_velocity(const float galaxy_stellar_mass,
   /* Compute galaxy mass. This is done in the RUNNER files. */
   float galaxy_stellar_mass_Msun =
       galaxy_stellar_mass;  // in code units for now
-  if (galaxy_stellar_mass_Msun < fb_props->minimum_galaxy_stellar_mass_vwind) {
-    galaxy_stellar_mass_Msun = fb_props->minimum_galaxy_stellar_mass_vwind;
+  if (galaxy_stellar_mass_Msun < fb_props->minimum_galaxy_stellar_mass) {
+    galaxy_stellar_mass_Msun = fb_props->minimum_galaxy_stellar_mass;
   }
   galaxy_stellar_mass_Msun *= fb_props->mass_to_solar_mass;  // convert to Msun
 
@@ -561,20 +532,9 @@ feedback_compute_kick_velocity(const float galaxy_stellar_mass,
 
   /* Dutton+11 eq 6: log (M* / 1e10) = -0.61 + 4.51 log (vdisk / 100) */
   const float H_ratio = cosmo->H / cosmo->H0;
-  float v_circ_km_s =
+  const float v_circ_km_s =
       100.f * powf(4.0738f * galaxy_stellar_mass_Msun * 1.e-10f, 0.221729f) *
       powf(H_ratio, 1.f / 3.f);
-
-  /* Optional extra redshift dependence: v_circ ~ (H/H0)^FIRE_velocity_Hz_
-   * exponent instead of the fixed-halo-mass 1/3, with the extra factor
-   * optionally capped. Passes through the FIRE velocity slope below. */
-  if (fb_props->FIRE_velocity_Hz_exponent != 1.f / 3.f) {
-    float boost =
-        powf(H_ratio, fb_props->FIRE_velocity_Hz_exponent - 1.f / 3.f);
-    if (fb_props->FIRE_velocity_Hz_max_boost > 0.f)
-      boost = fminf(boost, fb_props->FIRE_velocity_Hz_max_boost);
-    v_circ_km_s *= boost;
-  }
 
   const float rand_for_scatter =
       random_unit_interval(sp_id, ti_current, random_number_stellar_feedback_2);
@@ -602,49 +562,6 @@ feedback_compute_kick_velocity(const float galaxy_stellar_mass,
 
   /* internal, COMOVING units */
   return wind_velocity;
-}
-
-/**
- * @brief Factor by which to boost the wind velocity from the host galaxy's
- * SFR surface density.
- *
- * Sigma_SFR = SFR / (2 pi R^2), with R^2 = (2/3) r_SF^2 the projected
- * (random orientation) square of the SFR-weighted rms radius r_SF of the
- * galaxy's star-forming gas, floored at vwind_sigma_sfr_min_radius_kpc.
- * The factor is (Sigma_SFR / pivot)^slope, clipped to
- * [vwind_sigma_sfr_min_factor, vwind_sigma_sfr_max_factor]. It is 1 when the
- * scaling is off, or when the galaxy has no star-forming radius (too few
- * star-forming particles) or no SFR. The mass loading is multiplied by
- * factor^-vwind_sigma_sfr_eta_slope.
- *
- * @param sp The star particle.
- * @param cosmo The current cosmological model.
- * @param fb_props The properties of the feedback model.
- */
-__attribute__((always_inline)) INLINE static float
-feedback_sigma_sfr_velocity_factor(const struct spart *sp,
-                                   const struct cosmology *cosmo,
-                                   const struct feedback_props *fb_props) {
-
-  if (fb_props->vwind_sigma_sfr_slope == 0.f) return 1.f;
-
-  const float sfr = sp->galaxy_data.specific_sfr * sp->galaxy_data.stellar_mass;
-  if (sp->galaxy_data.sfr_radius <= 0.f || sfr <= 0.f) return 1.f;
-
-  /* Physical radius in kpc */
-  const float r_kpc = fmaxf(
-      sp->galaxy_data.sfr_radius * cosmo->a * fb_props->length_to_kpc,
-      fb_props->vwind_sigma_sfr_min_radius_kpc);
-
-  /* Msun/yr/kpc^2; 2 pi (2/3) = 4 pi / 3 */
-  const float sfr_Msun_yr =
-      sfr * fb_props->mass_to_solar_mass / fb_props->time_to_yr;
-  const float sigma_sfr = sfr_Msun_yr / (4.18879f * r_kpc * r_kpc);
-
-  const float factor = powf(sigma_sfr / fb_props->vwind_sigma_sfr_pivot,
-                            fb_props->vwind_sigma_sfr_slope);
-  return fminf(fmaxf(factor, fb_props->vwind_sigma_sfr_min_factor),
-               fb_props->vwind_sigma_sfr_max_factor);
 }
 
 /**
@@ -760,28 +677,17 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_feedback(
   const float FIRE_eta_break = feedback_props->FIRE_eta_break;
   const float FIRE_eta_lower_slope = feedback_props->FIRE_eta_lower_slope;
   const float FIRE_eta_upper_slope = feedback_props->FIRE_eta_upper_slope;
-  const float FIRE_eta_lower_slope_EOR =
-      feedback_props->FIRE_eta_lower_slope_EOR;
   const float wind_eta_suppression_redshift =
       feedback_props->wind_eta_suppression_redshift;
 
   float eta = feedback_mass_loading_factor(
       cosmo, M_star, M_star_min, FIRE_eta_norm, FIRE_eta_break,
-      FIRE_eta_lower_slope, FIRE_eta_upper_slope, FIRE_eta_lower_slope_EOR,
+      FIRE_eta_lower_slope, FIRE_eta_upper_slope,
       wind_eta_suppression_redshift);
 
   /* velocity in internal units which is a^2*comoving, or a*physical */
   float v_internal = feedback_compute_kick_velocity(M_star, sp->id, cosmo,
                                                     feedback_props, ti_begin);
-
-  /* Boost the wind speed by the host galaxy's SFR surface density, and
-   * optionally scale the mass loading inversely (eta_slope = 2 keeps
-   * eta v^2 fixed) */
-  const float sigma_sfr_factor =
-      feedback_sigma_sfr_velocity_factor(sp, cosmo, feedback_props);
-  v_internal *= sigma_sfr_factor;
-  if (feedback_props->vwind_sigma_sfr_eta_slope != 0.f)
-    eta *= powf(sigma_sfr_factor, -feedback_props->vwind_sigma_sfr_eta_slope);
 
   /* Early (non-SN) stellar feedback energy from Keller+22 eq. 10 */
   const float alpha = feedback_props->early_stellar_feedback_alpha;
@@ -951,8 +857,9 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_feedback(
    * hot-bottom burning, in AGB stars). For stars with almost none of an
    * element (e.g. nearly metal-free stars) the destruction can exceed what
    * the star had: clamp such elements at zero, and add the clamped mass to
-   * the ejecta so that they remain the sum of the element masses. Only
-   * warn when this is not negligible. */
+   * the ejecta so that they remain the sum of the element masses (mass is
+   * conserved). Only warned about with KIARA_DEBUG_CHECKS: it happens at
+   * most enrichment steps of nearly metal-free stars. */
   double clamped_mass = 0., clamped_metal_mass = 0.;
   for (elem = chem5_element_H; elem < chem5_element_count; elem++) {
     if (ejecta_metal_mass[elem] < 0.) {
@@ -964,6 +871,7 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_feedback(
   }
 
   if (clamped_mass > 0.) {
+#ifdef KIARA_DEBUG_CHECKS
     if (clamped_mass > 1.e-6 * ejecta_mass) {
       warning(
           "Negative net ejecta of some elements clamped: z=%g sid=%lld "
@@ -971,6 +879,7 @@ __attribute__((always_inline)) INLINE static void feedback_prepare_feedback(
           cosmo->z, sp->id, sp->chemistry_data.metal_mass_fraction_total,
           (ejecta_mass > 0.) ? clamped_mass / ejecta_mass : -1.);
     }
+#endif
     ejecta_mass += clamped_mass;
     ejecta_metal_mass[chem5_element_Z] += clamped_metal_mass;
   }

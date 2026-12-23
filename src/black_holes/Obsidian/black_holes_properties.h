@@ -712,10 +712,6 @@ struct black_holes_props {
   /*! The power-law slope of eta below FIRE_eta_break */
   float FIRE_eta_lower_slope;
 
-  /*! The power-law slope of eta below FIRE_eta_break at z > 6, pivoting at
-   * minimum_galaxy_stellar_mass (default: FIRE_eta_lower_slope) */
-  float FIRE_eta_lower_slope_EOR;
-
   /*! The power-law slope of eta above FIRE_eta_break */
   float FIRE_eta_upper_slope;
 
@@ -1284,9 +1280,6 @@ INLINE static void black_holes_props_init(struct black_holes_props *bp,
     bp->FIRE_eta_break /= bp->mass_to_solar_mass;
     bp->FIRE_eta_lower_slope =
         parser_get_param_float(params, "KIARAFeedback:FIRE_eta_lower_slope");
-    bp->FIRE_eta_lower_slope_EOR = parser_get_opt_param_float(
-        params, "KIARAFeedback:FIRE_eta_lower_slope_EOR",
-        bp->FIRE_eta_lower_slope);
     bp->FIRE_eta_upper_slope =
         parser_get_param_float(params, "KIARAFeedback:FIRE_eta_upper_slope");
     bp->minimum_galaxy_stellar_mass = parser_get_param_mass(
