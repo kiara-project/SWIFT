@@ -209,6 +209,7 @@ KIARACooling:
   dust_carbon_growth_Z_width:   0.025                   # dZ (Zsun) of S
   dust_carbon_growth_boost:     3                       # factor on the carbon dust accretion growth rate, on top of S
   cold_ISM_frac:                0.5                     # Fraction of particle mass in cold phase eligible for SF
+  cold_ISM_threshold_n_H_cgs:   0.13                    # Physical n_H (SPH density) above which the cold fraction rises from cold_ISM_frac (Springel & Hernquist 2003 fit)
   G0_computation_method:        7                       # For Grackle subgrid SF compate G0 via: 1=Local SFR density; 2=Global sSFR; 3=sSFR when nonzero, otherwise local (-3=opposite); 4=scaled to SNe rate; 5=mix of 2+4; 6=FIRE-based
   G0_local_fraction:            0.5                    # method 7: fraction of G0 from the local SFR density, the rest galaxy-scale
   G0_multiplier:                1.0

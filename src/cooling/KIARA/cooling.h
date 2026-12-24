@@ -405,11 +405,13 @@ INLINE static double cooling_convert_u_to_particle_temp(
  * density. This uses a fit to the density vs. cold gas fraction relation from
  * Springel+Hernquist 2003.
  *
- * Below the subgrid threshold density the cold fraction is cold_ISM_frac;
- * above it, it rises towards 1 as 1 - exp(-log10(n_H/n_thresh)), capped at
- * MAX_COLD_ISM_FRACTION.
+ * Below KIARACooling:cold_ISM_threshold_n_H_cgs the cold fraction is
+ * cold_ISM_frac; above it, it rises towards 1 as
+ * 1 - exp(-log10(n_H/n_thresh)), capped at MAX_COLD_ISM_FRACTION. This pivot
+ * is separate from the warm-ISM (subgrid) threshold, so lowering that
+ * threshold does not raise the cold fraction.
  *
- * @param n_H Hydrogen number density (same units as the subgrid threshold).
+ * @param n_H Hydrogen number density (internal units).
  * @param cooling #cooling_function_data struct.
  * @return The cold ISM mass fraction.
  */
@@ -417,7 +419,7 @@ INLINE static double cooling_compute_cold_ISM_fraction(
     const double n_H, const struct cooling_function_data *cooling) {
 
   float fc = cooling->cold_ISM_frac;
-  float dens_fac = n_H * cooling->subgrid_threshold_n_H_inv;
+  float dens_fac = n_H * cooling->cold_ISM_threshold_n_H_inv;
   if (dens_fac > 1.) {
     fc = cooling->cold_ISM_frac +
          (1. - cooling->cold_ISM_frac) * (1. - exp(-log10(dens_fac)));

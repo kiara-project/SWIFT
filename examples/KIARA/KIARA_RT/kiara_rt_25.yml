@@ -214,6 +214,7 @@ KIARACooling:
   H2_sternberg_limit:           1                      # 1: limit the ISM molecular fraction to the Sternberg+14 shielded interior
   dust_growth_densref:          0.836e-23               # g cm^-3 physical, dust growth time-scale 1 Gyr at this density
   cold_ISM_frac:                0.5                     # Fraction of particle mass in cold phase eligible for SF
+  cold_ISM_threshold_n_H_cgs:   0.13                    # Physical n_H (SPH density) above which the cold fraction rises from cold_ISM_frac (Springel & Hernquist 2003 fit)
   G0_computation_method:        8                       # 8 = G0 from the RT FUV group (KIARA-RT)
   G0_local_fraction:            0.5                    # method 7: fraction of G0 from the local SFR density, the rest galaxy-scale
   G0_multiplier:                1.0

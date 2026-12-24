@@ -796,6 +796,18 @@ __attribute__((always_inline)) INLINE static void cooling_read_parameters(
       units_cgs_conversion_factor(us, UNIT_CONV_NUMBER_DENSITY);
   cooling->subgrid_threshold_n_H_inv = 1.f / cooling->subgrid_threshold_n_H_inv;
 
+  /* Density above which the cold ISM fraction rises above cold_ISM_frac
+   * (Springel & Hernquist 2003 fit). The default matches the default star
+   * formation threshold, so the cold fraction stays at cold_ISM_frac until
+   * gas can form stars. */
+  const double cold_ISM_threshold_n_H_cgs = parser_get_opt_param_double(
+      parameter_file, "KIARACooling:cold_ISM_threshold_n_H_cgs", 0.13);
+  if (cold_ISM_threshold_n_H_cgs <= 0.)
+    error("KIARACooling:cold_ISM_threshold_n_H_cgs must be > 0.");
+  cooling->cold_ISM_threshold_n_H_inv =
+      units_cgs_conversion_factor(us, UNIT_CONV_NUMBER_DENSITY) /
+      cold_ISM_threshold_n_H_cgs;
+
   cooling->subgrid_threshold_T = parser_get_opt_param_double(
       parameter_file, "KIARACooling:subgrid_threshold_T_K", 1.e4);
   /* convert to internal units */

@@ -333,6 +333,10 @@ struct cooling_function_data {
    * ISM model kicks in */
   double subgrid_threshold_n_H_inv;
 
+  /*! Inverse of the hydrogen number density above which the subgrid cold ISM
+   * fraction rises above cold_ISM_frac */
+  double cold_ISM_threshold_n_H_inv;
+
   /*! For Grackle subgrid model, temperature at threshold nH */
   double subgrid_threshold_T;
 
